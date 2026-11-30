@@ -84,7 +84,10 @@ export const TextAreaComponent = React.forwardRef(
         .trim();
 
       if (props.useChips) {
-        const newChips = [...chips, ...pastedData.trim().split(' ')];
+        const pastedWords = pastedData
+          .split(/\s+/)
+          .filter((word) => word.length > 0);
+        const newChips = [...chips, ...pastedWords];
         setChips(newChips);
         props.onChange(newChips);
       } else {
