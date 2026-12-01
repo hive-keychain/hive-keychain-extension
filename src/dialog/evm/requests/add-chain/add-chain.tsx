@@ -27,7 +27,6 @@ import React, { useEffect, useState } from 'react';
 import { LoadingComponent } from 'src/common-ui/loading/loading.component';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
-import Logger from 'src/utils/logger.utils';
 interface Props {
   request: EvmRequest<AddChainRequest>;
   data: EvmRequestMessage;
@@ -240,16 +239,7 @@ export const AddChain = (props: Props) => {
         defaultChainToAdd,
       );
       if (defaultChainToAdd.isCustom !== true) {
-        try {
-          await EvmLightNodeUtils.registerLocalAddresses(
-            defaultChainToAdd.chainId,
-          );
-        } catch (error) {
-          Logger.error(
-            'Error while registering EVM address with light node',
-            error,
-          );
-        }
+        await EvmLightNodeUtils.reconcileRegistrationState();
       }
     }
   };

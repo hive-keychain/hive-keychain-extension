@@ -256,6 +256,21 @@ const getAllSetupChainsForType = async <T>(type: ChainType): Promise<T[]> => {
   return chains.filter((c: Chain) => c.type === type) as unknown as T[];
 };
 
+const getConfiguredPublicEvmChains = async (): Promise<EvmChain[]> => {
+  const [setupIds, cachedChains] = await Promise.all([
+    LocalStorageUtils.getValueFromLocalStorage(LocalStorageKeyEnum.SETUP_CHAINS),
+    LocalStorageUtils.getValueFromLocalStorage(LocalStorageKeyEnum.DEFAULT_CHAINS),
+  ]);
+  if (!Array.isArray(setupIds)) return [];
+  const publicChains = isValidStoredChainList(cachedChains)
+    ? mergeWithBundledDefaultChains(cachedChains)
+    : defaultChains ?? getBundledDefaultChains();
+  return getChainsInSetupOrder(setupIds, buildChainByIdMap(publicChains))
+    .filter((chain): chain is EvmChain =>
+      chain.type === ChainType.EVM && !(chain as EvmChain).isCustom,
+    );
+};
+
 const buildChainByIdMap = (chains: Chain[]): Map<string, Chain> => {
   const chainById = new Map<string, Chain>();
   for (const chain of chains) {
@@ -1015,6 +1030,7 @@ export const ChainUtils = {
   setPreviousChain,
   getPreviousChain,
   getAllSetupChainsForType,
+  getConfiguredPublicEvmChains,
   getChainFromDefaultChains,
   initChains,
 };

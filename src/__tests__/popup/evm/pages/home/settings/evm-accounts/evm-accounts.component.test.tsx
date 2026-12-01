@@ -6,6 +6,7 @@ import { initialEmptyStateStore } from 'src/__tests__/utils-for-testing/initial-
 import { copyTextWithToast } from 'src/common-ui/toast/copy-toast.utils';
 import { EvmAccountSource } from 'src/popup/evm/interfaces/wallet.interface';
 import { EvmAccountsComponent } from 'src/popup/evm/pages/home/settings/evm-accounts/evm-accounts.component';
+import { EvmLightNodeUtils } from 'src/popup/evm/utils/evm-light-node.utils';
 import { EvmWalletUtils } from 'src/popup/evm/utils/wallet.utils';
 import { ChainType } from 'src/popup/multichain/interfaces/chains.interface';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
@@ -60,6 +61,55 @@ describe('EvmAccountsComponent', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(chrome.i18n, 'getMessage').mockImplementation((key: string) => key);
+  });
+
+  it('reconciles once after persisting a third address for an existing seed', async () => {
+    const user = userEvent.setup();
+    const accounts = [0, 1, 2].map((id) => ({
+      id,
+      path: `m/44'/60'/0'/0/${id}`,
+      seedId: 1,
+      seedNickname: 'Main seed',
+      source: EvmAccountSource.SEED,
+      wallet: { ...wallet, address: `0x${String(id + 1).padStart(40, '0')}` },
+    }));
+    let persisted = false;
+    const derive = jest.spyOn(EvmWalletUtils, 'addAddressToSeed')
+      .mockImplementation(async () => {
+        persisted = true;
+        return [];
+      });
+    const rebuild = jest.spyOn(EvmWalletUtils, 'rebuildAccountsFromLocalStorage')
+      .mockImplementation(async () => persisted ? accounts : accounts.slice(0, 2));
+    const reconcile = jest.spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
+      .mockImplementation(async () => { expect(persisted).toBe(true); });
+
+    try {
+      customRender(<EvmAccountsComponent />, {
+        initialState: {
+          ...initialEmptyStateStore,
+          mk,
+          chain: {
+            ...initialEmptyStateStore.chain,
+            type: ChainType.EVM,
+            chainId: '0x1',
+          },
+          evm: { ...initialEmptyStateStore.evm, accounts: accounts.slice(0, 2) },
+        },
+      });
+
+      await user.click(screen.getByText('Add wallet address'));
+      await user.type(screen.getByPlaceholderText('Nickname'), 'Third address');
+      await user.click(screen.getByText('Confirm'));
+
+      expect(await screen.findByTestId('evm-account-display-2')).toBeInTheDocument();
+      expect(derive).toHaveBeenCalledWith(1, mk, 'Third address');
+      expect(reconcile).toHaveBeenCalledTimes(1);
+    } finally {
+      derive.mockRestore();
+      rebuild.mockRestore();
+      reconcile.mockRestore();
+    }
   });
 
   it('asks for the password before copying the seed phrase', async () => {

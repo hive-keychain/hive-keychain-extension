@@ -34,7 +34,7 @@ import {
 import { EvmAccount } from '@popup/evm/interfaces/wallet.interface';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
 import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
-import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
+import { EvmLightNodeRegistrationModule } from '@background/evm/evm-light-node-registration.module';
 import { EvmPendingTransactionsNotifications } from '@popup/evm/utils/evm-pending-transactions-notifications.utils';
 import { EvmRequestsUtils } from '@popup/evm/utils/evm-requests.utils';
 import { EvmRpcUtils } from '@popup/evm/utils/evm-rpc.utils';
@@ -99,6 +99,7 @@ const initializeServiceWorker = async () => {
     });
   initializeEvmProviderRegistration();
   EvmIncomingTransactionsModule.start();
+  EvmLightNodeRegistrationModule.initialize();
   EvmSubscriptionModule.initialize();
   EvmPendingTransactionsNotifications.registerClickListener();
   void EvmTransactionsUtils.rehydratePendingTransactions();
@@ -166,9 +167,9 @@ const registerApprovedEvmChain = async (requestedChain: EvmChain) => {
   }
 
   try {
-    await EvmLightNodeUtils.registerLocalAddresses(requestedChain.chainId);
-  } catch (error) {
-    Logger.error('Error while registering EVM address with light node', error);
+    await EvmLightNodeRegistrationModule.reconcile();
+  } catch {
+    Logger.warn('Unable to schedule EVM light-node registration');
   }
 };
 
@@ -533,6 +534,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sender.id === chrome.runtime.id &&
     !!sender.url &&
     sender.url.startsWith(chrome.runtime.getURL(''));
+  if (message?.command === BackgroundCommand.RECONCILE_EVM_LIGHT_NODE_REGISTRATION) {
+    if (!isExtensionPage) return false;
+    void EvmLightNodeRegistrationModule.reconcile().then(
+      (success) => sendResponse({ success }),
+      () => sendResponse({ success: false }),
+    );
+    return true;
+  }
+  if (
+    message?.command === BackgroundCommand.EVM_WALLET_LOCK_STATE_CHANGED ||
+    message?.command === BackgroundCommand.VAULT_LOADED
+  ) {
+    if (isExtensionPage) EvmLightNodeRegistrationModule.reconcileOnWalletChange();
+    return false;
+  }
   if (
     [
       BackgroundCommand.EVM_TRANSACTION_SUBMISSION,

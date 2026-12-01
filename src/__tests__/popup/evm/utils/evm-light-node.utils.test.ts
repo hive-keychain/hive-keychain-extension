@@ -1,5 +1,4 @@
 import { EvmLightNodeApi, EvmLightNodeApiError } from '@api/evm-light-node';
-import { EvmWalletUtils } from '@popup/evm/utils/wallet.utils';
 import {
   CatchupStatus,
   EvmLightNodeUtils,
@@ -7,14 +6,9 @@ import {
   isCatchupStatusPending,
   normalizeDomainForLightNode,
 } from '@popup/evm/utils/evm-light-node.utils';
-import {
-  ChainType,
-  EvmChain,
-} from '@popup/multichain/interfaces/chains.interface';
-import { ChainUtils } from '@popup/multichain/utils/chain.utils';
-import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { BaseApi } from 'src/api/base';
-import LocalStorageUtils from 'src/utils/localStorage.utils';
+import { CommunicationUtils } from 'src/utils/communication.utils';
 
 jest.mock('src/api/base', () => ({
   BaseApi: {
@@ -303,177 +297,37 @@ describe('evm-light-node.utils tests:\n', () => {
     );
   });
 
-  it('registers every non-custom setup chain and wallet address in one POST /register', async () => {
-    const ethereum = {
-      chainId: '0x1',
-      type: ChainType.EVM,
-      isCustom: false,
-    } as EvmChain;
-    const polygon = {
-      chainId: '0x89',
-      type: ChainType.EVM,
-      isCustom: false,
-    } as EvmChain;
-    const custom = {
-      chainId: '0x539',
-      type: ChainType.EVM,
-      isCustom: true,
-    } as EvmChain;
-    jest
-      .spyOn(ChainUtils, 'getAllSetupChainsForType')
-      .mockResolvedValue([ethereum, polygon, custom]);
-    const getDefaultChainSpy = jest.spyOn(
-      ChainUtils,
-      'getChainFromDefaultChains',
-    );
-    jest.spyOn(EvmWalletUtils, 'getAllLocalAddresses').mockResolvedValue([
-      '0x00000000000000000000000000000000000000aa',
-      '0x00000000000000000000000000000000000000bb',
-      'not-an-address',
-    ]);
-    jest
-      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
-      .mockResolvedValue({ '0x1': ['0xold'] } as any);
-    const saveSpy = jest
-      .spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
-      .mockResolvedValue(undefined as any);
-    const postSpy = jest.spyOn(EvmLightNodeApi, 'post').mockResolvedValue({});
+  it('requests durable queue admission without sending an account inventory', async () => {
+    const send = jest
+      .spyOn(CommunicationUtils, 'sendRuntimeMessageForResponse')
+      .mockResolvedValue({ success: true });
+    const post = jest.spyOn(EvmLightNodeApi, 'post');
 
-    await EvmLightNodeUtils.registerAddress(
-      '0x1',
-      '0x00000000000000000000000000000000000000AA',
-      false,
-    );
+    await EvmLightNodeUtils.reconcileRegistrationState();
 
-    expect(getDefaultChainSpy).not.toHaveBeenCalled();
-    expect(postSpy).toHaveBeenCalledWith('register', {
-      chainIds: [1, 137],
-      addresses: [
-        '0x00000000000000000000000000000000000000aa',
-        '0x00000000000000000000000000000000000000bb',
-      ],
-      new: false,
+    expect(send).toHaveBeenCalledWith({
+      command: BackgroundCommand.RECONCILE_EVM_LIGHT_NODE_REGISTRATION,
     });
-    expect(saveSpy).toHaveBeenCalledWith(
-      LocalStorageKeyEnum.EVM_LIGHT_NODE_REGISTERED_ADDRESSES,
-      {
-        '0x1': [
-          '0x00000000000000000000000000000000000000aa',
-          '0x00000000000000000000000000000000000000bb',
-        ],
-        '0x89': [
-          '0x00000000000000000000000000000000000000aa',
-          '0x00000000000000000000000000000000000000bb',
-        ],
-      },
-    );
+    expect(post).not.toHaveBeenCalled();
   });
 
-  it('registerLocalAddresses skips the request when the wallet has no address', async () => {
-    jest.spyOn(EvmWalletUtils, 'getAllLocalAddresses').mockResolvedValue([]);
-    const postSpy = jest.spyOn(EvmLightNodeApi, 'post').mockResolvedValue({});
-
-    await EvmLightNodeUtils.registerLocalAddresses('0x1');
-
-    expect(postSpy).not.toHaveBeenCalled();
+  it('lets the wallet continue when the background message rejects', async () => {
+    jest.spyOn(CommunicationUtils, 'sendRuntimeMessageForResponse')
+      .mockRejectedValue(new Error('Background disconnected'));
+    await expect(EvmLightNodeUtils.reconcileRegistrationState()).resolves.toBeUndefined();
   });
 
-  it('registerLocalAddresses registers every local address on the requested chain', async () => {
-    const ethereum = {
-      chainId: '0x1',
-      type: ChainType.EVM,
-      isCustom: false,
-    } as EvmChain;
-    jest
-      .spyOn(ChainUtils, 'getAllSetupChainsForType')
-      .mockResolvedValue([ethereum]);
-    jest.spyOn(EvmWalletUtils, 'getAllLocalAddresses').mockResolvedValue([
-      '0x00000000000000000000000000000000000000aa',
-    ]);
-    jest
-      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
-      .mockResolvedValue(undefined);
-    jest
-      .spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
-      .mockResolvedValue(undefined as any);
-    const postSpy = jest.spyOn(EvmLightNodeApi, 'post').mockResolvedValue({});
-
-    await EvmLightNodeUtils.registerLocalAddresses('0x1');
-
-    expect(postSpy).toHaveBeenCalledWith('register', {
-      chainIds: [1],
-      addresses: ['0x00000000000000000000000000000000000000aa'],
-      new: false,
-    });
-  });
-
-  it('includes a known default chain that is not in setup yet and forwards new=true', async () => {
-    const ethereum = {
-      chainId: '0x1',
-      type: ChainType.EVM,
-      isCustom: false,
-    } as EvmChain;
-    const polygon = {
-      chainId: '0x89',
-      type: ChainType.EVM,
-      isCustom: false,
-    } as EvmChain;
-    jest
-      .spyOn(ChainUtils, 'getAllSetupChainsForType')
-      .mockResolvedValue([ethereum]);
-    jest
-      .spyOn(ChainUtils, 'getChainFromDefaultChains')
-      .mockResolvedValue(polygon);
-    jest
-      .spyOn(EvmWalletUtils, 'getAllLocalAddresses')
-      .mockResolvedValue(['0x00000000000000000000000000000000000000aa']);
-    jest
-      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
-      .mockResolvedValue(undefined as any);
-    jest
-      .spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
-      .mockResolvedValue(undefined as any);
-    const postSpy = jest.spyOn(EvmLightNodeApi, 'post').mockResolvedValue({});
-
-    await EvmLightNodeUtils.registerAddress(
-      '0x89',
-      '0x00000000000000000000000000000000000000bb',
-      true,
-    );
-
-    expect(postSpy).toHaveBeenCalledWith('register', {
-      chainIds: [1, 137],
-      addresses: [
-        '0x00000000000000000000000000000000000000aa',
-        '0x00000000000000000000000000000000000000bb',
-      ],
-      new: true,
-    });
-  });
-
-  it('does not register when every setup chain is custom', async () => {
-    jest.spyOn(ChainUtils, 'getAllSetupChainsForType').mockResolvedValue([
-      {
-        chainId: '0x539',
-        type: ChainType.EVM,
-        isCustom: true,
-      } as EvmChain,
-    ]);
-    jest
-      .spyOn(ChainUtils, 'getChainFromDefaultChains')
-      .mockResolvedValue(undefined as any);
-    jest.spyOn(EvmWalletUtils, 'getAllLocalAddresses').mockResolvedValue([
-      '0x00000000000000000000000000000000000000aa',
-    ]);
-    const postSpy = jest.spyOn(EvmLightNodeApi, 'post').mockResolvedValue({});
-
-    await EvmLightNodeUtils.registerAddress(
-      '0x539',
-      '0x00000000000000000000000000000000000000aa',
-      false,
-    );
-
-    expect(postSpy).not.toHaveBeenCalled();
+  it('lets the wallet continue when the background never responds', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(CommunicationUtils, 'sendRuntimeMessageForResponse')
+        .mockReturnValue(new Promise(() => {}));
+      const admission = EvmLightNodeUtils.reconcileRegistrationState();
+      await jest.runAllTimersAsync();
+      await expect(admission).resolves.toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('getReceiverSecurity calls GET /address with encoded receiver', async () => {

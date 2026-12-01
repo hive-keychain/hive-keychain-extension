@@ -1,6 +1,7 @@
 export interface ApiResponse<T = unknown> {
   status: number;
   data: T;
+  retryAfter?: string | null;
 }
 
 const isSuccessStatus = (status: number) => status >= 200 && status < 300;
@@ -30,13 +31,19 @@ const getWithResponse = async (
 const postWithResponse = async (
   url: string,
   body: unknown,
+  signal?: AbortSignal,
 ): Promise<ApiResponse> => {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
-  return { status: res.status, data: await parseJsonResponse(res) };
+  return {
+    status: res.status,
+    data: await parseJsonResponse(res),
+    retryAfter: res.headers?.get('Retry-After'),
+  };
 };
 
 const get = async (url: string): Promise<any> => {

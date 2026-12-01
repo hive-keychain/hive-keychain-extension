@@ -72,13 +72,7 @@ const ImportWalletFromKey = ({
     }
 
     await ChainUtils.addChainToSetupChains(chain);
-    if (!(chain as EvmChain).isCustom) {
-      await EvmLightNodeUtils.registerAddress(
-        chain.chainId,
-        wallet.address,
-        false,
-      );
-    }
+    await EvmLightNodeUtils.reconcileRegistrationState();
 
     const updatedAccounts =
       await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);

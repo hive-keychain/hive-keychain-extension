@@ -32,7 +32,7 @@ describe('import-accounts-file.utils tests', () => {
 
   beforeEach(() => {
     jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined);
   });
 
@@ -175,7 +175,7 @@ describe('import-accounts-file.utils tests', () => {
     );
     expect(reduxStore.getState().message.key).toBe('import_html_success');
     expect(reduxStore.getState().message.type).toBe(MessageType.SUCCESS);
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 
   it('switches the active chain to Hive when a mixed backup selects a Hive account', async () => {
@@ -210,9 +210,7 @@ describe('import-accounts-file.utils tests', () => {
     expect(reduxStore.getState().activeAccountType).toBe(ChainType.HIVE);
     expect(reduxStore.getState().chain.type).toBe(ChainType.HIVE);
     expect(reduxStore.getState().chain.chainId).toBe(hiveChain.chainId);
-    expect(EvmLightNodeUtils.registerLocalAddresses).toHaveBeenCalledWith(
-      evmChain.chainId,
-    );
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 
   it('switches the active chain to Hive when importing Hive-only accounts from an EVM chain', async () => {
@@ -234,7 +232,7 @@ describe('import-accounts-file.utils tests', () => {
     expect(reduxStore.getState().activeAccountType).toBe(ChainType.HIVE);
     expect(reduxStore.getState().chain.type).toBe(ChainType.HIVE);
     expect(reduxStore.getState().chain.chainId).toBe(hiveChain.chainId);
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 
   it('shows an error message when the backup import fails', async () => {
@@ -252,7 +250,7 @@ describe('import-accounts-file.utils tests', () => {
     expect(reduxStore.getState().message.type).toBe(MessageType.ERROR);
   });
 
-  it('registers EVM accounts imported from a backup while Hive is active', async () => {
+  it('does not reschedule registration when the EVM import completes', async () => {
     jest.spyOn(ChainUtils, 'getAllSetupChainsForType').mockResolvedValue([
       hiveChain,
       { ...evmChain, isCustom: false },
@@ -279,8 +277,6 @@ describe('import-accounts-file.utils tests', () => {
       },
     });
 
-    expect(EvmLightNodeUtils.registerLocalAddresses).toHaveBeenCalledWith(
-      evmChain.chainId,
-    );
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 });

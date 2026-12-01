@@ -2,6 +2,30 @@ export interface EvmLightNodeRegisteredAddresses {
   [chainId: string]: string[];
 }
 
+export type EvmLightNodeRegistrationStatus =
+  | 'REGISTERED'
+  | 'PENDING'
+  | 'REJECTED'
+  | 'NOT_ACCEPTED';
+
+export interface EvmLightNodeRegistrationResult {
+  chainId: number;
+  address: string;
+  registered: boolean;
+  created: boolean;
+  alreadyExisted: boolean;
+  catchupTriggered: boolean;
+  catchupStatus: string | null;
+  registrationStatus?: EvmLightNodeRegistrationStatus;
+  code?: string;
+  reason?: string;
+  retryAfterSeconds?: number;
+}
+
+export interface EvmLightNodeRegisterResponse {
+  results: EvmLightNodeRegistrationResult[];
+}
+
 export type EvmLightNodeSecurityCheck = {
   isMalicious: boolean;
   reasons: string[];

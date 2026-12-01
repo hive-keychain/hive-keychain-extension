@@ -181,22 +181,13 @@ const EvmAccounts = ({
       mk,
       addressNickname,
     );
+    await EvmLightNodeUtils.reconcileRegistrationState();
     const accounts = await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);
-    const account = accounts.find(
-      (account) => account.seedId === selectedSeed!.value,
-    );
     if (!isMountedRef.current) return;
 
     // setEvmAccounts(accounts);
     setLocalAccounts(accounts);
     setEditParams(undefined);
-    if (!account) return;
-
-    await EvmLightNodeUtils.registerAddress(
-      chain.chainId,
-      account.wallet.address,
-      false,
-    );
     if (accountListDiv.current) {
       (accountListDiv.current as HTMLDivElement).scrollTo({
         top: (accountListDiv.current as HTMLDivElement).scrollHeight,
@@ -271,6 +262,7 @@ const EvmAccounts = ({
     await EvmWalletUtils.deleteSeed(seed.seedId, localAccounts, mk);
     const updatedAccounts =
       await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);
+    await EvmLightNodeUtils.reconcileRegistrationState();
     if (!isMountedRef.current) return;
 
     const updatedSeedOptions = buildSeedOptions(updatedAccounts);
@@ -330,6 +322,7 @@ const EvmAccounts = ({
     );
     const updatedAccounts =
       await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);
+    await EvmLightNodeUtils.reconcileRegistrationState();
     if (!isMountedRef.current) return;
 
     const updatedSeedOptions = buildSeedOptions(updatedAccounts);

@@ -60,7 +60,7 @@ const discoveredTokensResponse: DiscoveredTokensResponse = {
 describe('EvmAccountTokensLoadUtils', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.spyOn(EvmLightNodeUtils, 'registerAddress').mockResolvedValue(undefined);
+    jest.spyOn(EvmLightNodeUtils, 'reconcileRegistrationState').mockResolvedValue(undefined);
     jest
       .spyOn(EvmLightNodeUtils, 'getDiscoveredTokens')
       .mockResolvedValue(discoveredTokensResponse);
@@ -87,7 +87,7 @@ describe('EvmAccountTokensLoadUtils', () => {
       '0xabc',
     );
 
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredTokens).toHaveBeenCalledWith(
       ethereumChain.chainId,
       '0xabc',
@@ -152,7 +152,7 @@ describe('EvmAccountTokensLoadUtils', () => {
       '0xabc',
     );
 
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 
   it('loads visible tokens for each setup chain', async () => {
@@ -162,7 +162,7 @@ describe('EvmAccountTokensLoadUtils', () => {
         '0xabc',
       );
 
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredTokens).toHaveBeenCalledWith(
       ethereumChain.chainId,
       '0xabc',

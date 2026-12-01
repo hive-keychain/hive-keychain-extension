@@ -239,7 +239,7 @@ describe('evm-select-account-section unmount behavior', () => {
         avatar: undefined,
       }));
     jest
-      .spyOn(EvmLightNodeUtils, 'registerAddress')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined as never);
     jest.spyOn(EvmLightNodeUtils, 'getDiscoveredTokens').mockResolvedValue({
       tokens: [],

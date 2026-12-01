@@ -79,7 +79,7 @@ export const TextAreaComponent = React.forwardRef(
       event.stopPropagation();
       event.preventDefault();
 
-      const pastedData = (event as any).nativeEvent.clipboardData
+      const pastedData: string = (event as any).nativeEvent.clipboardData
         .getData('Text')
         .trim();
 

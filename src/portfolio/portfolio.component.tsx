@@ -3809,7 +3809,6 @@ export const Portfolio = ({
         quote,
       );
       if (redirectUrl) {
-        console.log('Portfolio checkout redirect', redirectUrl);
         chrome.tabs.create({ url: redirectUrl });
         if (flowMode === 'swap') {
           persistLastUsedSwapAssets(

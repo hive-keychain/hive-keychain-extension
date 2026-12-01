@@ -17,7 +17,12 @@ export class EvmLightNodeApiError extends Error {
   data: unknown;
   url: string;
 
-  constructor(url: string, status: number, data: unknown) {
+  constructor(
+    url: string,
+    status: number,
+    data: unknown,
+    readonly retryAfter?: string | null,
+  ) {
     super(`EVM light-node request failed (${status})`);
     this.name = 'EvmLightNodeApiError';
     this.status = status;
@@ -37,11 +42,20 @@ const get = async (url: string): Promise<any> => {
   return response.data;
 };
 
-const post = async (url: string, body: any): Promise<any> => {
+const post = async (
+  url: string,
+  body: any,
+  signal?: AbortSignal,
+): Promise<any> => {
   const fullUrl = buildUrl(url);
-  const response = await BaseApi.postWithResponse(fullUrl, body);
+  const response = await BaseApi.postWithResponse(fullUrl, body, signal);
   if (!isSuccessStatus(response.status)) {
-    throw new EvmLightNodeApiError(fullUrl, response.status, response.data);
+    throw new EvmLightNodeApiError(
+      fullUrl,
+      response.status,
+      response.data,
+      response.retryAfter,
+    );
   }
   return response.data;
 };

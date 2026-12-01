@@ -41,6 +41,7 @@ export enum BackgroundCommand {
   EVM_TRANSACTION_RESOLVED = 'evmTransactionResolved',
   EVM_INCOMING_TRANSACTION = 'evmIncomingTransaction',
   EVM_WALLET_LOCK_STATE_CHANGED = 'evmWalletLockStateChanged',
+  RECONCILE_EVM_LIGHT_NODE_REGISTRATION = 'reconcileEvmLightNodeRegistration',
   ACCEPT_ADD_EVM_CHAIN = 'acceptAddEvmChain',
   ACCEPT_ADD_CUSTOM_EVM_CHAIN = 'acceptAddCustomEvmChain',
 

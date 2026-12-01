@@ -164,11 +164,11 @@ describe('evm service worker', () => {
     getFromLocalStorageMock.mockResolvedValue(requestHandler);
 
     const listener = await importListener();
-    const { EvmLightNodeUtils } =
-      await import('@popup/evm/utils/evm-light-node.utils');
+    const { EvmLightNodeRegistrationModule } =
+      await import('@background/evm/evm-light-node-registration.module');
     const registerSpy = jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
-      .mockResolvedValue(undefined);
+      .spyOn(EvmLightNodeRegistrationModule, 'reconcile')
+      .mockResolvedValue(true);
 
     const request = {
       request_id: 99,
@@ -233,11 +233,11 @@ describe('evm service worker', () => {
   it('registers local addresses when a known chain is approved', async () => {
     addChainToSetupChainsMock.mockResolvedValue(undefined);
     const listener = await importListener();
-    const { EvmLightNodeUtils } =
-      await import('@popup/evm/utils/evm-light-node.utils');
+    const { EvmLightNodeRegistrationModule } =
+      await import('@background/evm/evm-light-node-registration.module');
     const registerSpy = jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
-      .mockResolvedValue(undefined);
+      .spyOn(EvmLightNodeRegistrationModule, 'reconcile')
+      .mockResolvedValue(true);
     const requestedChain = {
       type: 'EVM',
       isCustom: false,
@@ -265,7 +265,7 @@ describe('evm service worker', () => {
     );
 
     expect(addChainToSetupChainsMock).toHaveBeenCalledWith(requestedChain);
-    expect(registerSpy).toHaveBeenCalledWith('0x89');
+    expect(registerSpy).toHaveBeenCalledTimes(1);
     expect(initEvmRequestHandlerMock).toHaveBeenCalled();
   });
 

@@ -232,15 +232,7 @@ const AddEvmAccountsComponent = ({
         mk,
         I18nUtils.getMessage('ledger_source_name') || 'Ledger',
       );
-      await Promise.all(
-        selectedAccounts.map((account) =>
-          EvmLightNodeUtils.registerAddress(
-            chain.chainId,
-            account.wallet.address,
-            false,
-          ),
-        ),
-      );
+      await EvmLightNodeUtils.reconcileRegistrationState();
       setMessage('add_accounts_from_ledger_sucessful');
       setStep(AddEvmAccountsFromLedgerStep.FINISHED);
       await onAccountsAdded?.();

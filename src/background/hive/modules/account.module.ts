@@ -1,3 +1,4 @@
+import { EvmLightNodeRegistrationModule } from '@background/evm/evm-light-node-registration.module';
 import MkModule from '@background/hive/modules/mk.module';
 import SettingsModule from '@background/hive/modules/settings.module';
 import BgdAccountsUtils from '@background/hive/utils/accounts.utils';
@@ -15,6 +16,7 @@ import { EvmWalletUtils } from 'src/popup/evm/utils/wallet.utils';
 import EncryptUtils from 'src/popup/hive/utils/encrypt.utils';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
+import Logger from 'src/utils/logger.utils';
 import { ObjectUtils } from 'src/utils/object.utils';
 
 const isExportedAccountsV2 = (value: unknown): value is ExportedAccountsV2 => {
@@ -67,6 +69,14 @@ const sendImportSuccess = (response: ImportCallbackPayload) => {
   });
 };
 
+const reconcileImportedEvmAccounts = async () => {
+  try {
+    await EvmLightNodeRegistrationModule.reconcile();
+  } catch {
+    Logger.warn('Unable to schedule imported EVM account registration');
+  }
+};
+
 const importExportedAccountsV2 = async (
   exportedAccounts: ExportedAccountsV2,
   mk: string,
@@ -99,6 +109,7 @@ const importExportedAccountsV2 = async (
   }
   if (mergedEvmAccounts.some((source) => source.accounts.length > 0)) {
     await EvmSettingsUtils.enablePreferOnLegacyDappsWhenMissing();
+    await reconcileImportedEvmAccounts();
   }
   await LocalStorageUtils.saveValueInLocalStorage(
     LocalStorageKeyEnum.HAS_FINISHED_SIGNUP,
@@ -141,6 +152,7 @@ const sendBackImportedAccounts = async (fileContent: string) => {
         fileContent,
         mk,
       );
+      await reconcileImportedEvmAccounts();
       sendImportSuccess({
         success: true,
         message: 'import_html_success',

@@ -164,6 +164,10 @@ const migrateIdentitySettings = async (mk: string): Promise<void> => {
   );
 
   for (const key of IDENTITY_STORAGE_KEYS) {
+    // The background validates and migrates this queue against the wallet inventory.
+    if (key === LocalStorageKeyEnum.EVM_LIGHT_NODE_REGISTRATION_STATE) {
+      continue;
+    }
     const stored = storedValues[key];
     if (isMissingValue(stored)) {
       continue;
@@ -195,10 +199,15 @@ const migrateIdentitySettingsAfterUnlock = async (
   await localStorageModule.default.checkAndUpdateLocalStorage();
 };
 
-const reencryptIdentitySettings = async (
+const withIdentityStorageLock = <T>(action: () => Promise<T>): Promise<T> =>
+  globalThis.navigator?.locks
+    ? globalThis.navigator.locks.request('keychain-identity-storage', action)
+    : action();
+
+const reencryptIdentitySettings = (
   oldMk: string,
   newMk: string,
-): Promise<void> => {
+): Promise<void> => withIdentityStorageLock(async () => {
   const storedValues = await getMultipleValueFromLocalStorageRaw(
     IDENTITY_STORAGE_KEYS,
   );
@@ -220,7 +229,7 @@ const reencryptIdentitySettings = async (
     }
     await saveEncryptedJson(key, decrypted, newMk);
   }
-};
+});
 
 const clearCache = () => {
   plaintextCache.clear();
@@ -250,6 +259,8 @@ const EncryptedLocalStorageUtils = {
   migrateIdentitySettings,
   migrateIdentitySettingsAfterUnlock,
   reencryptIdentitySettings,
+  withIdentityStorageLock,
+  decryptStoredValue,
   clearCache,
   removeCachedValue,
   isIdentityStorageKey,

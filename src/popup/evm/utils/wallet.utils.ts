@@ -1104,7 +1104,10 @@ const reencryptAccounts = async (oldMk: string, newMk: string) => {
   );
 };
 
-const getAccountsFromLocalStorage = async (mk: string) => {
+const getAccountsFromLocalStorage = async (
+  mk: string,
+  requireDecryption = false,
+) => {
   const wallets = await LocalStorageUtils.getValueFromLocalStorage(
     LocalStorageKeyEnum.EVM_ACCOUNTS,
   );
@@ -1115,15 +1118,21 @@ const getAccountsFromLocalStorage = async (mk: string) => {
       wallets,
       mk,
     );
+    if (requireDecryption && !Array.isArray(decryptResult?.list)) {
+      throw new Error('EVM account inventory unavailable');
+    }
     const decryptedAccounts = (decryptResult?.list ??
       []) as StoredEvmAccountSource[];
     return decryptedAccounts;
   }
 };
 
-const rebuildAccountsFromLocalStorageUncached = async (mk: string) => {
+const rebuildAccountsFromLocalStorageUncached = async (
+  mk: string,
+  requireDecryption = false,
+) => {
   const seeds = normalizeSeedAccountOrders(
-    await getAccountsFromLocalStorage(mk),
+    await getAccountsFromLocalStorage(mk, requireDecryption),
   );
   return seeds
     .map((seed) => {
@@ -1608,10 +1617,13 @@ const revokeAllPermissions = async (origin: string) => {
   await saveWalletPermissions(walletPermissions);
 };
 
-const getAllLocalAddresses = async () => {
-  const accounts = await rebuildAccountsFromLocalStorage(
-    await VaultUtils.getValueFromVault(VaultKey.__MK),
-  );
+const getAllLocalAddresses = async (mk?: string) => {
+  const accounts =
+    mk === undefined
+      ? await rebuildAccountsFromLocalStorage(
+          await VaultUtils.getValueFromVault(VaultKey.__MK),
+        )
+      : await rebuildAccountsFromLocalStorageUncached(mk, true);
   return accounts.map((account) => getAccountAddress(account).toLowerCase());
 };
 const getAllLocalAccounts = async () => {

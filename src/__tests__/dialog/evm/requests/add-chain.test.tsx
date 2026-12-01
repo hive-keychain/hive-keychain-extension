@@ -194,7 +194,7 @@ describe('AddChain', () => {
     jest.spyOn(ChainUtils, 'addCustomChain').mockResolvedValue();
     jest.spyOn(ChainListOrgUtils, 'findByChainId').mockResolvedValue(undefined);
     jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined);
   });
 
@@ -245,7 +245,7 @@ describe('AddChain', () => {
     });
     expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
     expect(ChainUtils.addCustomChain).not.toHaveBeenCalled();
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(mockCustomEvmChainForm).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).toHaveBeenCalledWith({
       command: BackgroundCommand.SEND_EVM_RESPONSE_TO_SW,
@@ -387,9 +387,7 @@ describe('AddChain', () => {
       expect(ChainUtils.addChainToSetupChains).toHaveBeenCalledWith(
         expect.objectContaining({ chainId: chain.chainId }),
       );
-      expect(EvmLightNodeUtils.registerLocalAddresses).toHaveBeenCalledWith(
-        chain.chainId,
-      );
+      expect(EvmLightNodeUtils.reconcileRegistrationState).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -537,7 +535,7 @@ describe('AddChain', () => {
       { url: 'https://rpc.example.com', isDefault: true },
       mockSubmittedChain,
     );
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).toHaveBeenCalledWith({
       command: BackgroundCommand.SEND_EVM_RESPONSE_TO_SW,
       value: {
