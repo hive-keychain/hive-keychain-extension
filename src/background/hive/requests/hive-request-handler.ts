@@ -6,10 +6,11 @@ import {
 import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
 import {
-  getPendingRequestMessageOptions,
   getPendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import { HiveEngineConfig } from '@interfaces/hive-engine-rpc.interface';
 import { Key } from '@interfaces/keys.interface';
 import { LocalAccount } from '@interfaces/local-account.interface';
@@ -33,7 +34,6 @@ import {
   KeychainRequestWrapper,
 } from 'src/interfaces/keychain.interface';
 import { getHostnameFromMessageSender } from 'src/utils/browser-origin.utils';
-import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
@@ -88,11 +88,7 @@ const answerRejectedHiveRequest = async (
       request_id: requestId,
     },
   };
-  await CommunicationUtils.tabsSendMessage(
-    tab,
-    response,
-    getPendingRequestMessageOptions(source),
-  );
+  await DocumentResponseUtils.send(source, response);
 };
 export class HiveRequestsHandler {
   requestsData: HiveRequestData[];
@@ -212,10 +208,10 @@ export class HiveRequestsHandler {
 
   async sendRequest(
     sender: chrome.runtime.MessageSender,
-    msg: KeychainRequestWrapper,
+    msg: KeychainRequestWrapper & { documentIdentity?: unknown },
   ) {
     const tab = sender.tab?.id;
-    const source = getPendingRequestSource(sender);
+    const source = getPendingRequestSource(sender, msg.documentIdentity);
     const origin = source?.origin;
     const domain = getHostnameFromMessageSender(sender);
     if (tab == null || !origin || !domain || !source) {
@@ -478,7 +474,16 @@ export class HiveRequestsHandler {
     const handler = new HiveRequestsHandler();
     handler.windowId = windowId;
     if (params && accounts) {
-      const requestsData = params.requestsData;
+      const requestsData = params.requestsData.filter(
+        (requestData: HiveRequestData) =>
+          hasPendingRequestDocumentIdentity(requestData.source),
+      );
+      if (requestsData.length !== params.requestsData.length) {
+        await LocalStorageUtils.saveValueInLocalStorage(
+          LocalStorageKeyEnum.__REQUEST_HANDLER,
+          { ...params, requestsData },
+        );
+      }
       for (const rd of requestsData) {
         if (rd.request && rd.request.type === KeychainRequestTypes.addAccount) {
           const mk = await VaultUtils.getValueFromVault(VaultKey.__MK);
@@ -499,7 +504,7 @@ export class HiveRequestsHandler {
         params.defaultRpcConfig,
         windowId,
       );
-      for (const requestData of params.requestsData) {
+      for (const requestData of requestsData) {
         const username = requestData.request.username;
         const selectedAccount = accounts.find((acc) => acc.name === username);
         if (selectedAccount) {
@@ -661,11 +666,18 @@ export class HiveRequestsHandler {
     if (!requestData.source) {
       return locator.frameId === undefined || locator.frameId === 0;
     }
+    if (
+      (requestData.source.documentIdentity || locator.documentIdentity) &&
+      requestData.source.documentIdentity !== locator.documentIdentity
+    ) {
+      return false;
+    }
     if (locator.frameId === undefined) return true;
     return isPendingRequestSourceMatch(requestData.source, {
       tab: locator.tab,
       frameId: locator.frameId,
       documentId: locator.documentId,
+      documentIdentity: locator.documentIdentity,
       origin: locator.origin,
     });
   }

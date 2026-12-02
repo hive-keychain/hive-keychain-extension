@@ -18,6 +18,7 @@ export const requestAddCustomEvmChain = async (
       origin: dappInfo.origin,
       frameId: dappInfo.requestSource?.frameId,
       documentId: dappInfo.requestSource?.documentId,
+      documentIdentity: dappInfo.requestSource?.documentIdentity,
     },
     DialogCommand.REQUEST_ADD_CUSTOM_EVM_CHAIN,
     {

@@ -83,6 +83,12 @@ jest.mock('@popup/multichain/utils/chain.utils', () => ({
 
 describe('performEvmOperation', () => {
   const removeRequestByLocator = jest.fn();
+  const getSource = (tab: number) => ({
+    tab,
+    frameId: 0,
+    documentIdentity: `isolated-document-${tab}`,
+    origin: 'https://example.com',
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -147,6 +153,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(7),
     );
 
     expect(callOrder).toEqual(['tabs', 'runtime', 'remove']);
@@ -154,17 +161,22 @@ describe('performEvmOperation', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-7',
         value: { requestId: 42, result: '0xabc' },
       },
-      undefined,
+      { frameId: 0 },
     );
-    expect(runtimeSendMessageMock).toHaveBeenCalledWith(answerMessage);
+    expect(runtimeSendMessageMock).toHaveBeenCalledWith({
+      ...answerMessage,
+      requestSource: getSource(7),
+    });
     expect(removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 42,
       tab: 7,
       origin: 'https://example.com',
-      frameId: undefined,
+      frameId: 0,
       documentId: undefined,
+      documentIdentity: 'isolated-document-7',
     });
     expect(delayMsMock).not.toHaveBeenCalled();
   });
@@ -215,6 +227,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(3),
     );
 
     expect(callOrder).toEqual(['tabs', 'runtime', 'delay', 'remove']);
@@ -239,6 +252,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(2),
     );
 
     expect(runtimeSendMessageMock).not.toHaveBeenCalled();
@@ -270,6 +284,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(2),
     );
 
     expect(isRequestedAccountAuthorizedForOriginMock).toHaveBeenCalledWith(
@@ -289,7 +304,7 @@ describe('performEvmOperation', () => {
       [],
       'https://example.com',
       false,
-      undefined,
+      getSource(2),
     );
     expect(sendEvmTransactionMock).not.toHaveBeenCalled();
     expect(tabsSendMessageMock).not.toHaveBeenCalled();
@@ -311,6 +326,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       undefined,
+      getSource(4),
     );
 
     expect(addWhitelistedChainForOriginMock).toHaveBeenCalledWith(
@@ -326,16 +342,18 @@ describe('performEvmOperation', () => {
       4,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-4',
         value: { requestId: 10, result: null },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 10,
       tab: 4,
       origin: 'https://example.com',
-      frameId: undefined,
+      frameId: 0,
       documentId: undefined,
+      documentIdentity: 'isolated-document-4',
     });
   });
 
@@ -363,6 +381,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(8),
     );
 
     expect(handleEvmError).toHaveBeenCalledWith(
@@ -374,7 +393,7 @@ describe('performEvmOperation', () => {
       [],
       'https://example.com',
       false,
-      undefined,
+      getSource(8),
     );
   });
 
@@ -423,6 +442,7 @@ describe('performEvmOperation', () => {
       'example.com',
       'https://example.com',
       { gasFee: {} },
+      getSource(9),
     );
 
     expect(updateCustomChainMinGasPriceMock).toHaveBeenCalledWith(
@@ -438,6 +458,7 @@ describe('performEvmOperation', () => {
         minGasPriceInGwei: '0.1',
         message: 'evm_gas_fee_warning_updated_after_insufficient_price',
       },
+      requestSource: getSource(9),
     });
     expect(handleEvmError).not.toHaveBeenCalled();
     expect(removeRequestByLocator).not.toHaveBeenCalled();

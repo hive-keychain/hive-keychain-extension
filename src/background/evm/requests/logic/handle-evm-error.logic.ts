@@ -16,10 +16,10 @@ import {
 } from '@reference-data/dialog-feedback.constants';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
 export const handleEvmError = async (
   requestHandler: EvmRequestHandler,
   tab: number,
@@ -38,11 +38,7 @@ export const handleEvmError = async (
       error: { code: providerError.code, message: providerError.message },
     },
   };
-  CommunicationUtils.tabsSendMessage(
-    tab,
-    message,
-    getPendingRequestMessageOptions(source),
-  );
+  await DocumentResponseUtils.send(source, message);
 
   if (!hideDialog) {
     const callback = async () => {
@@ -75,6 +71,7 @@ export const handleEvmError = async (
         origin,
         frameId: source?.frameId,
         documentId: source?.documentId,
+        documentIdentity: source?.documentIdentity,
       });
     };
     createOrUpdateDialog(callback, requestHandler);
@@ -85,6 +82,7 @@ export const handleEvmError = async (
       origin,
       frameId: source?.frameId,
       documentId: source?.documentId,
+      documentIdentity: source?.documentIdentity,
     });
   }
 };

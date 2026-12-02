@@ -403,6 +403,12 @@ describe('evm service worker', () => {
           domain: 'example.app',
           protocol: 'https:',
           logo: 'https://example.app/icon.png',
+          requestSource: {
+            tab: 12,
+            frameId: 0,
+            documentIdentity: 'isolated-document-12',
+            origin: 'https://example.app',
+          },
         },
       }),
       removeRequestByLocator: jest.fn().mockReturnValue(cleanup.promise),
@@ -419,6 +425,12 @@ describe('evm service worker', () => {
           requestId: 101,
           tab: 12,
           origin: 'https://example.app',
+          requestSource: {
+            tab: 12,
+            frameId: 0,
+            documentIdentity: 'isolated-document-12',
+            origin: 'https://example.app',
+          },
           result: ['0xabc123'],
           providerState: { accounts: ['0xabc123'] },
         },
@@ -435,11 +447,17 @@ describe('evm service worker', () => {
       requestId: 101,
       tab: 12,
       origin: 'https://example.app',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-12',
     });
     expect(requestHandler.removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 101,
       tab: 12,
       origin: 'https://example.app',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-12',
     });
     expect(settled).toBe(false);
 
@@ -463,12 +481,13 @@ describe('evm service worker', () => {
       12,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-12',
         value: {
           requestId: 101,
           result: ['0xabc123'],
         },
       },
-      undefined,
+      { frameId: 0 },
     );
   });
 
@@ -544,6 +563,12 @@ describe('evm service worker', () => {
           tab: 12,
           domain: 'example.app',
           origin: 'https://example.app',
+          requestSource: {
+            tab: 12,
+            frameId: 0,
+            documentIdentity: 'isolated-document-12',
+            origin: 'https://example.app',
+          },
         },
       } as any,
       getInternalSender(),
@@ -558,6 +583,9 @@ describe('evm service worker', () => {
       requestId: 102,
       tab: 12,
       origin: 'https://example.app',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-12',
     });
     expect(settled).toBe(false);
 
@@ -569,12 +597,13 @@ describe('evm service worker', () => {
       12,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity: 'isolated-document-12',
         value: {
           requestId: 102,
           error: expect.objectContaining({ code: 4001 }),
         },
       },
-      undefined,
+      { frameId: 0 },
     );
   });
 

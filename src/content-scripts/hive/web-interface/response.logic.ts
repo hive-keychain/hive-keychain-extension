@@ -21,6 +21,7 @@ import KeychainifyUtils from 'src/utils/keychainify.utils';
 import Logger from 'src/utils/logger.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
+import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
 
 export const cancelPreviousRequest = (prevReq: KeychainRequest) => {
   const response = {
@@ -43,6 +44,7 @@ export const sendRequestToBackground = (
     request: req,
     domain: getWindowHostname(),
     request_id: req.request_id,
+    documentIdentity: DocumentIdentityUtils.getDocumentIdentity(),
   } as const;
   const payloadSize = RequestPayloadUtils.getRequestPayloadSize(
     message,
@@ -88,6 +90,7 @@ export const sendEvmRequestToBackground = async (
         ) ?? '',
     },
     request_id: req.request_id,
+    documentIdentity: DocumentIdentityUtils.getDocumentIdentity(),
   } as KeychainEvmRequestWrapper;
   if (
     !RequestPayloadUtils.getRequestPayloadSize(

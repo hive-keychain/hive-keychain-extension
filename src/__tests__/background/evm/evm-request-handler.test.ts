@@ -38,6 +38,13 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
   syncSharedDialogWindow: jest.fn(),
 }));
 
+jest.mock('src/utils/vault.utils', () => ({
+  __esModule: true,
+  default: {
+    getValueFromVault: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
 jest.mock('src/utils/localStorage.utils', () => {
   mockGetValueFromLocalStorage = jest.fn();
   mockSaveValueInLocalStorage = jest.fn();
@@ -70,6 +77,7 @@ describe('evm-request-handler tests:\n', () => {
     protocol: 'https:',
     logo: '',
   };
+  const documentIdentity = 'isolated-document';
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -102,6 +110,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity,
       },
     );
 
@@ -122,6 +131,34 @@ describe('evm-request-handler tests:\n', () => {
     );
   });
 
+  it('does not match a secure request locator without document identity', async () => {
+    const handler = new EvmRequestHandler();
+    await handler.initFromLocalStorage([
+      {
+        request_id: 19,
+        tab: 7,
+        dappInfo: {
+          ...dappInfo,
+          origin: 'https://secure.example',
+          requestSource: {
+            tab: 7,
+            frameId: 0,
+            documentIdentity,
+            origin: 'https://secure.example',
+          },
+        },
+      },
+    ]);
+
+    expect(
+      handler.getRequestDataByLocator({
+        requestId: 19,
+        tab: 7,
+        origin: 'https://secure.example',
+      }),
+    ).toBeUndefined();
+  });
+
   it('returns MetaMask-compatible request-pending error for an exact duplicate', async () => {
     const handler = new EvmRequestHandler();
     const request = {
@@ -134,6 +171,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     };
 
     await handler.sendRequest(sender, message);
@@ -145,6 +183,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 12,
           error: { code: -32002, message: 'Request already pending.' },
@@ -171,6 +210,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     });
 
     expect(isRequestedAccountAuthorizedForOriginMock).toHaveBeenCalledWith(
@@ -181,6 +221,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 12,
           error: {
@@ -222,12 +263,14 @@ describe('evm-request-handler tests:\n', () => {
         request: firstRequest,
         request_id: firstRequest.request_id,
         dappInfo,
+        documentIdentity,
       }),
       secondHandler.sendRequest(sender, {
         command: BackgroundCommand.SEND_EVM_REQUEST,
         request: secondRequest,
         request_id: secondRequest.request_id,
         dappInfo,
+        documentIdentity,
       }),
     ]);
 
@@ -428,6 +471,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity: 'isolated-document-a',
       },
     );
     await handler.sendRequest(
@@ -437,6 +481,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity: 'isolated-document-b',
       },
     );
 
@@ -464,6 +509,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     });
 
     expect(handler.requestsData).toEqual([]);
@@ -472,6 +518,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 17,
           error: { code: -32005, message: 'Request limit exceeded.' },
@@ -479,6 +526,42 @@ describe('evm-request-handler tests:\n', () => {
       },
       { frameId: 0 },
     );
+  });
+
+  it('discards persisted legacy requests without document identity', async () => {
+    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
+      requestsData: [
+        {
+          request_id: 20,
+          tab: 7,
+          request: { request_id: 20, method: EvmRequestMethod.GET_CHAIN },
+          dappInfo: { origin: 'https://legacy.example' },
+        },
+        {
+          request_id: 21,
+          tab: 7,
+          request: { request_id: 21, method: EvmRequestMethod.GET_CHAIN },
+          dappInfo: {
+            origin: 'https://secure.example',
+            requestSource: {
+              tab: 7,
+              frameId: 0,
+              documentIdentity,
+              origin: 'https://secure.example',
+            },
+          },
+        },
+      ],
+    };
+
+    const handler = await EvmRequestHandler.getFromLocalStorage();
+
+    expect(handler.requestsData.map((request) => request.request_id)).toEqual([
+      21,
+    ]);
+    expect(
+      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER].requestsData,
+    ).toHaveLength(1);
   });
 
   it('removes only requests from the previous frame document', async () => {

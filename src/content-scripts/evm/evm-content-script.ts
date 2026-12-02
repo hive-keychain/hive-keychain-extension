@@ -14,6 +14,7 @@ import {
   sendEvmRequestToBackground,
   sendResponseToEvm,
 } from 'src/content-scripts/hive/web-interface/response.logic';
+import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
 
 let subscriptionPort: chrome.runtime.Port | undefined;
 let subscriptionHeld = false;
@@ -100,9 +101,13 @@ chrome.runtime.onMessage.addListener(
     sendResp: (response?: any) => void,
   ) => {
     if (backgroundMessage.command === BackgroundCommand.SEND_EVM_RESPONSE) {
-      sendResponseToEvm(backgroundMessage.value);
+      if (DocumentIdentityUtils.isResponseForCurrentDocument(backgroundMessage)) {
+        sendResponseToEvm(backgroundMessage.value);
+      }
     } else if (backgroundMessage.command === BackgroundCommand.SEND_EVM_ERROR) {
-      sendErrorToEvm(backgroundMessage.value);
+      if (DocumentIdentityUtils.isResponseForCurrentDocument(backgroundMessage)) {
+        sendErrorToEvm(backgroundMessage.value);
+      }
     } else if (
       backgroundMessage.command ===
       BackgroundCommand.SEND_EVM_EVENT_TO_CONTENT_SCRIPT

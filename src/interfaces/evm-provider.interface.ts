@@ -62,6 +62,7 @@ export interface KeychainEvmRequestWrapper {
   dappInfo: EvmDappInfo;
   request: EvmRequest;
   request_id: number;
+  documentIdentity: string;
 }
 
 export interface ProviderRpcError extends Error {

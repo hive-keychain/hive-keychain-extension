@@ -6,10 +6,11 @@ import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
 import {
   getPendingRequestLocator,
-  getPendingRequestMessageOptions,
   getPendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
   EvmDappInfo,
   EvmRequest,
@@ -101,7 +102,7 @@ export class EvmRequestHandler {
     sender: chrome.runtime.MessageSender,
     msg: KeychainEvmRequestWrapper,
   ) {
-    const source = getPendingRequestSource(sender);
+    const source = getPendingRequestSource(sender, msg.documentIdentity);
     if (!source) {
       return;
     }
@@ -214,13 +215,12 @@ export class EvmRequestHandler {
     requestId: number,
     error: { code: number; message: string },
   ) {
-    await CommunicationUtils.tabsSendMessage(
-      source.tab,
+    await DocumentResponseUtils.send(
+      source,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
         value: { requestId, error },
       },
-      getPendingRequestMessageOptions(source),
     );
   }
 
@@ -409,8 +409,20 @@ export class EvmRequestHandler {
     const handler = new EvmRequestHandler();
     handler.windowId = windowId;
     if (requestHandlersParams) {
+      const requestsData = requestHandlersParams.requestsData.filter(
+        (requestData: EvmRequestData) =>
+          hasPendingRequestDocumentIdentity(
+            requestData.dappInfo?.requestSource,
+          ),
+      );
+      if (requestsData.length !== requestHandlersParams.requestsData.length) {
+        await LocalStorageUtils.saveValueInLocalStorage(
+          LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
+          { ...requestHandlersParams, requestsData },
+        );
+      }
       await handler.initFromLocalStorage(
-        requestHandlersParams.requestsData,
+        requestsData,
         // requestHandlersParams.accounts,
         windowId,
       );
@@ -496,11 +508,18 @@ export class EvmRequestHandler {
       if (!source) {
         return locator.frameId === undefined || locator.frameId === 0;
       }
+      if (
+        (source.documentIdentity || locator.documentIdentity) &&
+        source.documentIdentity !== locator.documentIdentity
+      ) {
+        return false;
+      }
       if (locator.frameId === undefined) return true;
       return isPendingRequestSourceMatch(source, {
         tab: locator.tab,
         frameId: locator.frameId,
         documentId: locator.documentId,
+        documentIdentity: locator.documentIdentity,
         origin: locator.origin,
       });
     }

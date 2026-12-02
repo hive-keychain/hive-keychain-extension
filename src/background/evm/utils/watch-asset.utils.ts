@@ -1,7 +1,7 @@
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import { handleEvmError } from '@background/evm/requests/logic/handle-evm-error.logic';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
   EvmRequest,
   ProviderRpcErrorList,
@@ -12,7 +12,6 @@ import { EvmTokensUtils } from '@popup/evm/utils/evm-tokens.utils';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { ethers } from 'ethers';
-import { CommunicationUtils } from 'src/utils/communication.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
 
 const WATCH_ASSET_INVALID_PARAMS_ERROR =
@@ -106,9 +105,10 @@ const acceptWatchAssetRequest = async (
     origin,
     frameId: source?.frameId,
     documentId: source?.documentId,
+    documentIdentity: source?.documentIdentity,
   });
-  CommunicationUtils.tabsSendMessage(
-    tab,
+  await DocumentResponseUtils.send(
+    source,
     {
       command: BackgroundCommand.SEND_EVM_RESPONSE,
       value: {
@@ -116,7 +116,6 @@ const acceptWatchAssetRequest = async (
         result: true,
       },
     },
-    getPendingRequestMessageOptions(source),
   );
 };
 

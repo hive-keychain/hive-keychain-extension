@@ -16,6 +16,13 @@ import { CommunicationUtils } from 'src/utils/communication.utils';
 import * as PreferencesUtils from 'src/utils/preferences.utils';
 
 describe('performHiveOperation current delivery flow', () => {
+  const getSource = (tab: number) => ({
+    tab,
+    frameId: 0,
+    documentIdentity: `isolated-document-${tab}`,
+    origin: 'https://domain',
+  });
+
   afterEach(() => {
     jest.clearAllMocks();
     jest.restoreAllMocks();
@@ -45,7 +52,7 @@ describe('performHiveOperation current delivery flow', () => {
       .spyOn(CommunicationUtils, 'runtimeSendMessage')
       .mockResolvedValue(undefined);
     const removeRequestSpy = jest
-      .spyOn(requestHandler, 'removeRequestById')
+      .spyOn(requestHandler, 'removeRequestByLocator')
       .mockResolvedValue(undefined);
     const reprocessPendingRequestsSpy = jest
       .spyOn(requestHandler, 'reprocessPendingRequests')
@@ -70,15 +77,27 @@ describe('performHiveOperation current delivery flow', () => {
       request.domain,
       true,
       'dialog',
+      undefined,
+      getSource(9),
     );
 
-    expect(tabsSpy).toHaveBeenCalledWith(9, operationMessage, undefined);
-    expect(runtimeSpy).toHaveBeenCalledWith(operationMessage);
+    expect(tabsSpy).toHaveBeenCalledWith(
+      9,
+      { ...operationMessage, documentIdentity: 'isolated-document-9' },
+      { frameId: 0 },
+    );
+    expect(runtimeSpy).toHaveBeenCalledWith({
+      ...operationMessage,
+      requestSource: getSource(9),
+    });
     expect(runtimeSpy.mock.invocationCallOrder[0]).toBeLessThan(
       removeRequestSpy.mock.invocationCallOrder[0]!,
     );
     expect(removeRequestSpy).toHaveBeenCalledTimes(1);
-    expect(removeRequestSpy).toHaveBeenCalledWith(request.request_id, 9);
+    expect(removeRequestSpy).toHaveBeenCalledWith({
+      requestId: request.request_id,
+      ...getSource(9),
+    });
     expect(whitelistSpy).toHaveBeenCalledWith(
       request.username!,
       request.domain,
@@ -111,7 +130,7 @@ describe('performHiveOperation current delivery flow', () => {
       .spyOn(CommunicationUtils, 'runtimeSendMessage')
       .mockResolvedValue(undefined);
     const removeRequestSpy = jest
-      .spyOn(requestHandler, 'removeRequestById')
+      .spyOn(requestHandler, 'removeRequestByLocator')
       .mockResolvedValue(undefined);
     const reprocessPendingRequestsSpy = jest
       .spyOn(requestHandler, 'reprocessPendingRequests')
@@ -127,6 +146,8 @@ describe('performHiveOperation current delivery flow', () => {
       request.domain,
       true,
       'silent',
+      undefined,
+      getSource(12),
     );
 
     expect(tabsSpy).toHaveBeenCalledWith(
@@ -134,12 +155,16 @@ describe('performHiveOperation current delivery flow', () => {
       expect.objectContaining({
         command: DialogCommand.SEND_HIVE_RESPONSE,
         msg: operationMessage.msg,
+        documentIdentity: 'isolated-document-12',
       }),
-      undefined,
+      { frameId: 0 },
     );
     expect(runtimeSpy).not.toHaveBeenCalled();
     expect(removeRequestSpy).toHaveBeenCalledTimes(1);
-    expect(removeRequestSpy).toHaveBeenCalledWith(request.request_id, 12);
+    expect(removeRequestSpy).toHaveBeenCalledWith({
+      requestId: request.request_id,
+      ...getSource(12),
+    });
     expect(whitelistSpy).toHaveBeenCalledWith(
       request.username!,
       request.domain,
@@ -159,6 +184,7 @@ describe('performHiveOperation current delivery flow', () => {
       origin: matchedOrigin,
       frameId: 2,
       documentId: 'document-a',
+      documentIdentity: 'isolated-document-a',
     };
     await requestHandler.initFromLocalStorage(
       [
@@ -185,6 +211,7 @@ describe('performHiveOperation current delivery flow', () => {
             tab: 9,
             frameId: 2,
             documentId: 'document-a',
+            documentIdentity: 'isolated-document-a',
             origin: matchedOrigin,
           },
         },
@@ -242,6 +269,7 @@ describe('performHiveOperation current delivery flow', () => {
         tab: 9,
         frameId: 2,
         documentId: 'document-a',
+        documentIdentity: 'isolated-document-a',
         origin: matchedOrigin,
       },
     );
@@ -259,9 +287,10 @@ describe('performHiveOperation current delivery flow', () => {
     );
     expect(removeByLocatorSpy).toHaveBeenCalledWith(locator);
     expect(removeByIdSpy).not.toHaveBeenCalled();
-    expect(tabsSpy).toHaveBeenCalledWith(9, operationMessage, {
-      frameId: 2,
-      documentId: 'document-a',
-    });
+    expect(tabsSpy).toHaveBeenCalledWith(
+      9,
+      { ...operationMessage, documentIdentity: 'isolated-document-a' },
+      { frameId: 2, documentId: 'document-a' },
+    );
   });
 });

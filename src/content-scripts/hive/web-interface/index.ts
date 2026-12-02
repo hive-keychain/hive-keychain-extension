@@ -9,6 +9,7 @@ import {
 } from 'src/content-scripts/hive/web-interface/response.logic';
 import { KeychainRequest } from 'src/interfaces/keychain.interface';
 import Logger from 'src/utils/logger.utils';
+import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
 if (window.chrome) {
   //@ts-ignore
   window.chrome.storage = undefined;
@@ -61,8 +62,9 @@ document.addEventListener('swRequest_hive', (request: object) => {
 // Get notification from the background upon request completion and pass it back to the dApp.
 chrome.runtime.onMessage.addListener(function (obj, sender, sendResp) {
   if (
-    obj.command === DialogCommand.ANSWER_REQUEST ||
-    obj.command === DialogCommand.SEND_HIVE_RESPONSE
+    (obj.command === DialogCommand.ANSWER_REQUEST ||
+      obj.command === DialogCommand.SEND_HIVE_RESPONSE) &&
+    DocumentIdentityUtils.isResponseForCurrentDocument(obj)
   ) {
     sendResponse(obj.msg);
     // req = null;

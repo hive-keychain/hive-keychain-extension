@@ -11,7 +11,7 @@ import SettingsModule from '@background/hive/modules/settings.module';
 import { initHiveRequestHandler } from '@background/hive/requests/init';
 import { KeylessKeychainModule } from '@background/keyless-keychain.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
   KeychainRequest,
   KeychainRequestWrapper,
@@ -178,13 +178,12 @@ const chromeMessageHandler = async (
         break;
       }
       const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
-      await CommunicationUtils.tabsSendMessage(
-        messageValue.tab!,
+      await DocumentResponseUtils.send(
+        requestSource,
         {
           command: DialogCommand.ANSWER_REQUEST,
           msg: messageValue,
         },
-        getPendingRequestMessageOptions(requestSource),
       );
       await requestHandler.removeRequestByLocator({
         requestId: request_id,
@@ -192,6 +191,7 @@ const chromeMessageHandler = async (
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
       });
       break;
     }

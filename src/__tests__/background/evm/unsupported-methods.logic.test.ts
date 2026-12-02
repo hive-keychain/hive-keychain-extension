@@ -21,6 +21,12 @@ const dappInfo = {
   domain: 'example.app',
   protocol: 'https:',
   logo: '',
+  requestSource: {
+    tab: 7,
+    frameId: 0,
+    documentIdentity: 'isolated-document',
+    origin: 'https://example.app',
+  },
 };
 
 const loadTestContext = async () => {
@@ -61,12 +67,13 @@ describe('unsupported EVM methods', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity: 'isolated-document',
         value: {
           requestId: 12,
           error: expect.objectContaining({ code: -32601 }),
         },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
     expect(createOrUpdateDialog).not.toHaveBeenCalled();
@@ -74,8 +81,9 @@ describe('unsupported EVM methods', () => {
       requestId: 12,
       tab: 7,
       origin: 'https://example.app',
-      frameId: undefined,
+      frameId: 0,
       documentId: undefined,
+      documentIdentity: 'isolated-document',
     });
   });
 
@@ -95,18 +103,22 @@ describe('unsupported EVM methods', () => {
       params: [],
     } as any;
 
-    await handleDeprecatedMethods(requestHandler, 8, request, dappInfo);
+    await handleDeprecatedMethods(requestHandler, 8, request, {
+      ...dappInfo,
+      requestSource: { ...dappInfo.requestSource, tab: 8 },
+    });
 
     expect(CommunicationUtils.tabsSendMessage).toHaveBeenCalledWith(
       8,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity: 'isolated-document',
         value: {
           requestId: 13,
           error: expect.objectContaining({ code: 4200 }),
         },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
     expect(createOrUpdateDialog).not.toHaveBeenCalled();
@@ -114,8 +126,9 @@ describe('unsupported EVM methods', () => {
       requestId: 13,
       tab: 8,
       origin: 'https://example.app',
-      frameId: undefined,
+      frameId: 0,
       documentId: undefined,
+      documentIdentity: 'isolated-document',
     });
   });
 });

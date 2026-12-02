@@ -42,7 +42,7 @@ import { KeychainError } from 'src/keychain-error';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import Logger from 'src/utils/logger.utils';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 
 const getMinimumGasPriceInGwei = (error: unknown): string | undefined => {
   const minimumGasPriceWei =
@@ -123,6 +123,7 @@ export const performEvmOperation = async (
     origin,
     frameId: source?.frameId,
     documentId: source?.documentId,
+    documentIdentity: source?.documentIdentity,
   };
 
   Logger.info('Perform evm operation');
@@ -228,13 +229,12 @@ export const performEvmOperation = async (
         break;
       }
     }
-    CommunicationUtils.tabsSendMessage(
-      tab,
+    await DocumentResponseUtils.send(
+      source,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
         value: { requestId: request.request_id, result: result },
       },
-      getPendingRequestMessageOptions(source),
     );
     if (message) {
       await CommunicationUtils.runtimeSendMessage(

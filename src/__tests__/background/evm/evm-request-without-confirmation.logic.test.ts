@@ -113,6 +113,12 @@ describe('evm request without confirmation', () => {
         domain: 'localhost',
         protocol: 'http:',
         logo: '',
+        requestSource: {
+          tab: 5,
+          frameId: 0,
+          documentIdentity: 'isolated-document-5',
+          origin: 'http://localhost:3000',
+        },
       },
     );
 
@@ -126,17 +132,21 @@ describe('evm request without confirmation', () => {
       5,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-5',
         value: {
           requestId: 1,
           result: ['0xabc123'],
         },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(requestHandler.removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 1,
       tab: 5,
       origin: 'http://localhost:3000',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-5',
     });
   });
 
@@ -150,6 +160,7 @@ describe('evm request without confirmation', () => {
       tab: 8,
       frameId: 2,
       documentId: 'document-a',
+      documentIdentity: 'isolated-document-a',
       origin: 'http://localhost:3000',
     };
     const requestHandler = {
@@ -183,6 +194,12 @@ describe('evm request without confirmation', () => {
         domain: 'localhost',
         protocol: 'http:',
         logo: '',
+        requestSource: {
+          tab: 6,
+          frameId: 0,
+          documentIdentity: 'isolated-document-6',
+          origin: 'http://localhost:3000',
+        },
       },
     );
 
@@ -205,6 +222,7 @@ describe('evm request without confirmation', () => {
       requestSource.tab,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity: requestSource.documentIdentity,
         value: {
           requestId: 10,
           error: {
@@ -223,17 +241,21 @@ describe('evm request without confirmation', () => {
       6,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-6',
         value: {
           requestId: 2,
           result: null,
         },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(requestHandler.removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 2,
       tab: 6,
       origin: 'http://localhost:3000',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-6',
     });
   });
 
@@ -259,6 +281,12 @@ describe('evm request without confirmation', () => {
         domain: 'localhost',
         protocol: 'http:',
         logo: '',
+        requestSource: {
+          tab: 4,
+          frameId: 0,
+          documentIdentity: 'isolated-document-4',
+          origin: 'http://localhost:3000',
+        },
       },
     );
 
@@ -266,6 +294,7 @@ describe('evm request without confirmation', () => {
       4,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity: 'isolated-document-4',
         value: {
           requestId: 9,
           error: {
@@ -274,7 +303,7 @@ describe('evm request without confirmation', () => {
           },
         },
       },
-      undefined,
+      { frameId: 0 },
     );
   });
 
@@ -298,6 +327,12 @@ describe('evm request without confirmation', () => {
         domain: 'example.app',
         protocol: 'https:',
         logo: '',
+        requestSource: {
+          tab: 7,
+          frameId: 0,
+          documentIdentity: 'isolated-document-7',
+          origin: 'https://example.app',
+        },
       },
     );
 
@@ -310,17 +345,21 @@ describe('evm request without confirmation', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-7',
         value: {
           requestId: 3,
           result: null,
         },
       },
-      undefined,
+      { frameId: 0 },
     );
     expect(requestHandler.removeRequestByLocator).toHaveBeenCalledWith({
       requestId: 3,
       tab: 7,
       origin: 'https://example.app',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-7',
     });
   });
 
@@ -351,6 +390,12 @@ describe('evm request without confirmation', () => {
         domain: 'localhost',
         protocol: 'http:',
         logo: '',
+        requestSource: {
+          tab: 5,
+          frameId: 0,
+          documentIdentity: 'isolated-document-5',
+          origin: 'http://localhost:3000',
+        },
       },
     ).then(() => {
       settled = true;
@@ -362,6 +407,9 @@ describe('evm request without confirmation', () => {
       requestId: 3,
       tab: 5,
       origin: 'http://localhost:3000',
+      frameId: 0,
+      documentId: undefined,
+      documentIdentity: 'isolated-document-5',
     });
     expect(CommunicationUtils.tabsSendMessage).not.toHaveBeenCalled();
     expect(settled).toBe(false);
@@ -374,12 +422,13 @@ describe('evm request without confirmation', () => {
       5,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-5',
         value: {
           requestId: 3,
           result: ['0xabc123'],
         },
       },
-      undefined,
+      { frameId: 0 },
     );
   });
 });

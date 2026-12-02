@@ -1,8 +1,7 @@
 import { HiveRequestsHandler } from '@background/hive/requests/hive-request-handler';
 import { isHiveDialogVisibleRequest } from '@background/multichain/dialog-request.utils';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
-import { CommunicationUtils } from 'src/utils/communication.utils';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 /* istanbul ignore next */
@@ -30,8 +29,8 @@ export const onRemoveHive = async (id: number) => {
       ) {
         return;
       }
-      await CommunicationUtils.tabsSendMessage(
-        requestData.tab,
+      await DocumentResponseUtils.send(
+        requestData.source,
         {
           command: DialogCommand.ANSWER_REQUEST,
           msg: {
@@ -48,7 +47,6 @@ export const onRemoveHive = async (id: number) => {
             tab: requestData.tab,
           },
         },
-        getPendingRequestMessageOptions(requestData.source),
       );
       const locator = requestHandler.getRequestLocator(requestData);
       if (locator) {

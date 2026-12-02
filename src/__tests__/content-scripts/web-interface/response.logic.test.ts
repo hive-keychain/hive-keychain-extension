@@ -59,7 +59,28 @@ describe('response.logic tests:\n', () => {
         request: req,
         domain: window.location.hostname,
         request_id: req.request_id,
+        documentIdentity: expect.any(String),
       });
+    });
+
+    it('does not allow a dApp request field to override document identity', () => {
+      const sendMessage = jest
+        .spyOn(chrome.runtime, 'sendMessage')
+        .mockImplementation(async () => undefined);
+      const request = {
+        request_id: 4,
+        type: KeychainRequestTypes.convert,
+        documentIdentity: 'dapp-controlled',
+      } as unknown as KeychainRequest;
+
+      sendRequestToBackground(request, chrome);
+
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          request,
+          documentIdentity: expect.not.stringMatching('dapp-controlled'),
+        }),
+      );
     });
 
     it('returns incomplete when the request cannot be serialized', () => {
@@ -109,9 +130,10 @@ describe('response.logic tests:\n', () => {
           origin: window.location.origin,
           domain: window.location.hostname,
           protocol: window.location.protocol,
-          logo: undefined,
+          logo: '',
         },
         request_id: evmReq.request_id,
+        documentIdentity: expect.any(String),
       });
     });
   });

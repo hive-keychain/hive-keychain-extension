@@ -4,6 +4,8 @@ export type PendingRequestSource = {
   tab: number;
   frameId: number;
   documentId?: string;
+  /** Isolated-world identity. Optional only for persisted legacy requests. */
+  documentIdentity?: string;
   origin: string;
 };
 export type PendingRequestLocator = {
@@ -11,5 +13,6 @@ export type PendingRequestLocator = {
   tab: number;
   frameId?: number;
   documentId?: string;
+  documentIdentity?: string;
   origin: string;
 };

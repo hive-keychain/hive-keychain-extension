@@ -26,6 +26,7 @@ const getSource = (
   tab: 1,
   frameId,
   documentId,
+  documentIdentity: `isolated-${documentId}`,
   origin,
 });
 
@@ -106,6 +107,37 @@ describe('PendingRequestAdmission', () => {
         source: getSource('https://example.com', 1, 'document-b'),
       }),
     ).toEqual({ accepted: true, arrivalOrder: 2 });
+  });
+
+  it('treats a replacement isolated context as a different request source', async () => {
+    const candidate = getCandidate();
+    expect(await admit(candidate)).toEqual({ accepted: true, arrivalOrder: 1 });
+
+    expect(
+      await admit({
+        ...candidate,
+        source: {
+          ...candidate.source,
+          documentIdentity: 'replacement-context',
+        },
+      }),
+    ).toEqual({ accepted: true, arrivalOrder: 2 });
+  });
+
+  it('ignores incompatible legacy requests when applying admission limits', async () => {
+    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
+      requestsData: Array.from({ length: 20 }, (_, requestId) => ({
+        tab: 1,
+        request_id: requestId,
+        request: { type: 'transfer' },
+        domain: 'example.com',
+      })),
+    };
+
+    await expect(admit(getCandidate())).resolves.toEqual({
+      accepted: true,
+      arrivalOrder: 1,
+    });
   });
 
   it('enforces the per-origin-and-method limit across concurrent admissions', async () => {

@@ -17,6 +17,7 @@ export type BaseBackgroundMessage = {
   command: BackgroundCommand | VaultCommand;
   value?: any;
   key?: string;
+  documentIdentity?: string;
 };
 
 export type SendRequestMessage = {
@@ -24,6 +25,7 @@ export type SendRequestMessage = {
   request: any;
   domain: string;
   request_id: number;
+  documentIdentity: string;
 };
 
 export type BackgroundMessage = BaseBackgroundMessage | SendRequestMessage;
@@ -37,6 +39,7 @@ export type BaseDialogMessage = {
   command: DialogCommand;
   msg?: any;
   requestSource?: PendingRequestSource;
+  documentIdentity?: string;
 };
 
 export type AnswerDialogMessage = {

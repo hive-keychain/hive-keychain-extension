@@ -1,6 +1,7 @@
 import {
   PendingRequestChain,
   PendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
@@ -97,7 +98,7 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
         typeof requestData.byteSize === 'number' ? requestData.byteSize : 0,
       arrivalOrder: requestData.arrivalOrder ?? requestData.request_id,
     })),
-  ];
+  ].filter((request) => hasPendingRequestDocumentIdentity(request.source));
 };
 
 const countsTowardPendingPayloadBudget = (

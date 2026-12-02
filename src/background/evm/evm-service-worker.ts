@@ -20,8 +20,8 @@ import { initEvmRequestHandler } from '@background/evm/requests/init';
 import { performEvmOperation } from '@background/evm/requests/operations/perform-operation';
 import MkModule from '@background/hive/modules/mk.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
-  getPendingRequestMessageOptions,
   getPendingRequestSource,
 } from '@background/multichain/pending-request.interface';
 import {
@@ -231,9 +231,11 @@ const chromeMessageHandler = async (
       } catch (error) {
         if (sender.tab?.id !== undefined) {
           const requestId = evmMessage.request?.request_id;
-          const source = getPendingRequestSource(sender) ?? undefined;
-          CommunicationUtils.tabsSendMessage(
-            sender.tab.id,
+          const source =
+            getPendingRequestSource(sender, evmMessage.documentIdentity) ??
+            undefined;
+          DocumentResponseUtils.send(
+            source,
             {
               command: BackgroundCommand.SEND_EVM_ERROR,
               value: {
@@ -242,7 +244,6 @@ const chromeMessageHandler = async (
                 error,
               },
             },
-            getPendingRequestMessageOptions(source),
           );
         }
         break;
@@ -303,6 +304,7 @@ const chromeMessageHandler = async (
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
       };
       const requestHandler = await EvmRequestHandler.getFromLocalStorage();
       const requestData = requestHandler?.getRequestDataByLocator(locator);
@@ -343,10 +345,9 @@ const chromeMessageHandler = async (
           result: message.result,
         },
       } as BackgroundMessage;
-      await CommunicationUtils.tabsSendMessage(
-        requestData.tab,
+      await DocumentResponseUtils.send(
+        requestData.dappInfo?.requestSource,
         responseMessage,
-        getPendingRequestMessageOptions(requestData.dappInfo?.requestSource),
       );
 
       break;
@@ -364,6 +365,7 @@ const chromeMessageHandler = async (
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
       };
       const requestData = requestHandler.getRequestDataByLocator(locator);
       if (!requestData?.request) {
@@ -405,17 +407,14 @@ const chromeMessageHandler = async (
           error: ProviderRpcErrorList.userReject as ProviderRpcError,
         },
       } as BackgroundMessage;
-      await CommunicationUtils.tabsSendMessage(
-        tab,
-        rejectionMessage,
-        getPendingRequestMessageOptions(requestSource),
-      );
+      await DocumentResponseUtils.send(requestSource, rejectionMessage);
       await requestHandler.removeRequestByLocator({
         requestId: request.request_id,
         tab,
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
       });
       break;
     }
@@ -487,6 +486,7 @@ const chromeMessageHandler = async (
           origin: dappInfo.origin,
           frameId: dappInfo.requestSource?.frameId,
           documentId: dappInfo.requestSource?.documentId,
+          documentIdentity: dappInfo.requestSource?.documentIdentity,
         },
         undefined,
         undefined,
