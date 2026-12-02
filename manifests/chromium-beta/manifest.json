@@ -9,7 +9,6 @@
     "idle",
     "alarms",
     "notifications",
-    "webNavigation",
     "offscreen",
     "sidePanel"
   ],

@@ -55,7 +55,6 @@ import { EvmSubmissionClientUtils } from 'src/utils/evm/evm-submission-client.ut
 import Logger from 'src/utils/logger.utils';
 import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
 
-const ENS_HOSTNAME_PATTERN = /^(?:[a-z0-9-]+\.)+eth$/i;
 const CONTENT_SCRIPT_COMMANDS: ReadonlySet<BackgroundMessage['command']> =
   new Set([
     BackgroundCommand.SEND_EVM_INITIALIZE_PROVIDER_REQUEST,
@@ -72,30 +71,6 @@ const PENDING_APPROVAL_COMMANDS: ReadonlySet<BackgroundMessage['command']> =
     BackgroundCommand.ACCEPT_ADD_EVM_CHAIN,
     BackgroundCommand.ACCEPT_ADD_CUSTOM_EVM_CHAIN,
   ]);
-
-const handleEnsNavigationError = (
-  details: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails,
-): void => {
-  if (details.frameId !== 0 || details.tabId < 0) {
-    return;
-  }
-
-  try {
-    const { hostname, protocol } = new URL(details.url);
-    if (
-      (protocol !== 'http:' && protocol !== 'https:') ||
-      !ENS_HOSTNAME_PATTERN.test(hostname)
-    ) {
-      return;
-    }
-
-    void chrome.tabs.update(details.tabId, {
-      url: `https://app.ens.domains/${hostname}`,
-    });
-  } catch {
-    return;
-  }
-};
 
 const initializeServiceWorker = async () => {
   Object.assign(global, { contextType: 'service_worker' });
@@ -114,10 +89,6 @@ const initializeServiceWorker = async () => {
       transaction,
       chain,
     );
-  });
-
-  chrome.webNavigation.onErrorOccurred.addListener(handleEnsNavigationError, {
-    url: [{ schemes: ['http', 'https'], hostSuffix: '.eth' }],
   });
 };
 
@@ -762,4 +733,3 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 export const EvmServiceWorker = { initializeServiceWorker };
-export { handleEnsNavigationError };
