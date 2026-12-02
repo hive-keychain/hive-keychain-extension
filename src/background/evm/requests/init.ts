@@ -20,6 +20,7 @@ import { resolveRequestChainId } from '@background/evm/requests/logic/resolve-re
 import { EvmWatchAssetUtils } from '@background/evm/utils/watch-asset.utils';
 import { EvmTransactionSubmissionModule } from '@background/evm/evm-transaction-submission.module';
 import MkModule from '@background/hive/modules/mk.module';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   initializeWallet,
   unlockWallet,
@@ -69,6 +70,10 @@ export const initEvmRequestHandler = async (
   dappInfo: EvmDappInfo,
   requestHandler: EvmRequestHandler,
 ) => {
+  const source = dappInfo.requestSource;
+  const isCancelled = () =>
+    !!source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source);
+  if (isCancelled()) return;
   Logger.info('Initializing EVM request logic');
 
   // Capability discovery and batch IDs are independent of the currently selected chain.
@@ -185,6 +190,7 @@ export const initEvmRequestHandler = async (
   const setupChains = await ChainUtils.getAllSetupChainsForType<EvmChain>(
     ChainType.EVM,
   );
+  if (isCancelled()) return;
   const chainId =
     resolvedRequestChainId ?? currentProviderChainId;
   let chain: EvmChain | null = null;
@@ -370,6 +376,7 @@ export const initEvmRequestHandler = async (
         await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);
       requestHandler.accounts = rebuiltAccounts;
     }
+    if (isCancelled()) return;
     if (!accounts) {
       initializeWallet(requestHandler, tab!, request);
     } else if (!mk) {

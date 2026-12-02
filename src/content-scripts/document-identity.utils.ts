@@ -16,17 +16,19 @@ const createDocumentIdentity = (): string => {
   ].join('-');
 };
 
-const documentIdentity = createDocumentIdentity();
-
-const getDocumentIdentity = () => documentIdentity;
-
-const isResponseForCurrentDocument = (message: unknown) =>
-  !!message &&
-  typeof message === 'object' &&
-  (message as { documentIdentity?: unknown }).documentIdentity ===
-    documentIdentity;
+const createContext = () => {
+  const documentIdentity = createDocumentIdentity();
+  return {
+    getDocumentIdentity: () => documentIdentity,
+    isResponseForCurrentDocument: (message: unknown) =>
+      !!message &&
+      typeof message === 'object' &&
+      (message as { documentIdentity?: unknown }).documentIdentity ===
+        documentIdentity,
+  };
+};
 
 export const DocumentIdentityUtils = {
-  getDocumentIdentity,
-  isResponseForCurrentDocument,
+  ...createContext(),
+  createContext,
 };

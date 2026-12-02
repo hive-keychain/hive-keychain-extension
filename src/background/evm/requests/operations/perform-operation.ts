@@ -124,6 +124,7 @@ export const performEvmOperation = async (
     frameId: source?.frameId,
     documentId: source?.documentId,
     documentIdentity: source?.documentIdentity,
+    lifecycleId: source?.lifecycleId,
   };
 
   Logger.info('Perform evm operation');

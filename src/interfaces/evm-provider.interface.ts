@@ -63,6 +63,7 @@ export interface KeychainEvmRequestWrapper {
   request: EvmRequest;
   request_id: number;
   documentIdentity: string;
+  lifecycleId?: string;
 }
 
 export interface ProviderRpcError extends Error {

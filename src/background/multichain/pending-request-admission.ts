@@ -18,6 +18,7 @@ export const MAX_PENDING_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 export type PendingRequestAdmissionReason =
   | 'request_pending'
+  | 'request_cancelled'
   | 'request_limit';
 
 type PendingRequestCandidate = {
@@ -167,8 +168,10 @@ const hasReachedLimit = (
 const admit = async (
   candidate: PendingRequestCandidate,
   persist: (arrivalOrder: number) => Promise<void>,
+  isCurrent = () => true,
 ): Promise<PendingRequestAdmissionResult> =>
   enqueueAdmission(async () => {
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     const maxBytes = RequestPayloadUtils.getMaxRequestBytes(
       candidate.chain,
       candidate.method,
@@ -181,6 +184,7 @@ const admit = async (
     }
 
     const requests = await getStoredPendingRequests();
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     if (requests.some((request) => isDuplicate(request, candidate))) {
       return { accepted: false, reason: 'request_pending' };
     }
@@ -193,7 +197,8 @@ const admit = async (
 
     const arrivalOrder = getNextArrivalOrder(requests);
     await persist(arrivalOrder);
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     return { accepted: true, arrivalOrder };
   });
 
-export const PendingRequestAdmission = { admit };
+export const PendingRequestAdmission = { admit, enqueue: enqueueAdmission };

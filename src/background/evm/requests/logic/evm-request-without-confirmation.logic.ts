@@ -5,6 +5,7 @@ import {
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import MkModule from '@background/hive/modules/mk.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   EvmDappInfo,
   EvmRequest,
@@ -36,6 +37,8 @@ export const evmRequestWithoutConfirmation = async (
   request: EvmRequest,
   dappInfo: EvmDappInfo,
 ) => {
+  const source = dappInfo.requestSource;
+  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   let message: BackgroundMessage = {
     command: BackgroundCommand.SEND_EVM_RESPONSE,
     value: {
@@ -315,6 +318,7 @@ export const evmRequestWithoutConfirmation = async (
     frameId: dappInfo.requestSource?.frameId,
     documentId: dappInfo.requestSource?.documentId,
     documentIdentity: dappInfo.requestSource?.documentIdentity,
+    lifecycleId: dappInfo.requestSource?.lifecycleId,
   });
   await DocumentResponseUtils.send(dappInfo.requestSource, message);
   await EvmSubscriptionModule.flushNotifications();

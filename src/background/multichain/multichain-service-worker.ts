@@ -22,9 +22,9 @@ import { SidePanelPreferenceUtils } from 'src/utils/side-panel-preference.utils'
 Object.assign(global, { contextType: 'service_worker' });
 
 void I18nUtils.initLanguageFromStorage();
+PendingRequestLifecycle.register();
 HiveServiceWorker.initializeServiceWorker();
 EvmServiceWorker.initializeServiceWorker();
-PendingRequestLifecycle.register();
 
 const syncSidePanelStartupSettings = () => {
   void SidePanelPreferenceUtils.syncSidePanelStartupSettings();

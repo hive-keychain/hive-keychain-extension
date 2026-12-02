@@ -1,9 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { VaultCommand } from '@reference-data/vault-message-key.enum';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 
 jest.mock('@background/hive/requests/operations/perform-operation', () => ({
   performHiveOperation: jest.fn(),
+}));
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: { isCurrent: jest.fn() },
 }));
 
 describe('ACCEPT_TRANSACTION stored request', () => {
@@ -22,6 +26,13 @@ describe('ACCEPT_TRANSACTION stored request', () => {
     memo: 'stored-memo',
     amount: '1.000',
     to: 'bob',
+  };
+  const source = {
+    tab: 7,
+    frameId: 0,
+    origin: 'https://dapp.example',
+    documentIdentity: 'isolated-document',
+    lifecycleId: 'connection',
   };
 
   beforeAll(async () => {
@@ -58,6 +69,7 @@ describe('ACCEPT_TRANSACTION stored request', () => {
 
   beforeEach(() => {
     performHiveOperationMock.mockClear();
+    jest.mocked(PendingRequestLifecycle.isCurrent).mockReturnValue(true);
   });
 
   const accept = (value: Record<string, unknown>) =>
@@ -84,6 +96,7 @@ describe('ACCEPT_TRANSACTION stored request', () => {
           confirmed: false,
           isWaitingForConfirmation: false,
           request: storedRequest,
+          source,
           accounts: [{ name: 'alice' }],
         },
       ],
@@ -99,6 +112,7 @@ describe('ACCEPT_TRANSACTION stored request', () => {
       keep: true,
       options: { metaData: '2fa' },
       tab: 7,
+      requestSource: source,
       data: {
         ...storedRequest,
         memo: 'evil-memo',
@@ -115,8 +129,31 @@ describe('ACCEPT_TRANSACTION stored request', () => {
       true,
       'dialog',
       { metaData: '2fa' },
-      { tab: 7, frameId: 0, origin: 'dapp.example' },
+      source,
     );
+  });
+
+  it('refuses a stale approval while its disconnected request is still in storage', async () => {
+    const handler = new HiveRequestsHandler();
+    await handler.initFromLocalStorage(
+      [{
+        request_id: 4,
+        tab: 7,
+        domain: 'dapp.example',
+        request: storedRequest,
+        source,
+        confirmed: false,
+        isWaitingForConfirmation: false,
+      }],
+      [],
+      {} as any,
+      {},
+    );
+    jest.spyOn(HiveRequestsHandler, 'getFromLocalStorage').mockResolvedValue(handler);
+    jest.mocked(PendingRequestLifecycle.isCurrent).mockReturnValue(false);
+    await accept({ tab: 7, data: storedRequest, requestSource: source });
+    expect(PendingRequestLifecycle.isCurrent).toHaveBeenCalledWith(source);
+    expect(performHiveOperationMock).not.toHaveBeenCalled();
   });
 
   it('rejects transaction approval from a content script', async () => {

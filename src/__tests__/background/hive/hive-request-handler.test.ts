@@ -30,6 +30,10 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
   syncSharedDialogWindow: jest.fn(),
 }));
 
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: { isCurrent: jest.fn(() => true) },
+}));
+
 jest.mock('@popup/hive/utils/account.utils', () => ({
   __esModule: true,
   default: {
@@ -415,7 +419,7 @@ describe('hive request handler locators', () => {
     );
   });
 
-  it('discards persisted legacy requests without document identity', async () => {
+  it('excludes legacy requests without document identity from loaded requests', async () => {
     storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
       hiveEngineConfig: {},
       defaultRpcConfig: {},
@@ -450,9 +454,7 @@ describe('hive request handler locators', () => {
     expect(handler.requestsData.map((request) => request.request_id)).toEqual([
       21,
     ]);
-    expect(
-      storage[LocalStorageKeyEnum.__REQUEST_HANDLER].requestsData,
-    ).toHaveLength(1);
+    expect(mockSaveValueInLocalStorage).not.toHaveBeenCalled();
   });
 
   it('does not resurrect a request removed by another handler instance', async () => {
@@ -500,50 +502,4 @@ describe('hive request handler locators', () => {
     expect(staleHandler.requestsData).toEqual([]);
   });
 
-  it('removes legacy top-frame and old document requests on navigation', async () => {
-    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
-      requestsData: [
-        {
-          request_id: 1,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-        },
-        {
-          request_id: 2,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-          source: {
-            tab: 7,
-            frameId: 0,
-            documentId: 'old-document',
-            origin: 'https://iframe.example',
-          },
-        },
-        {
-          request_id: 3,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-          source: {
-            tab: 7,
-            frameId: 0,
-            documentId: 'new-document',
-            origin: 'https://iframe.example',
-          },
-        },
-      ],
-    };
-    const handler = new HiveRequestsHandler();
-
-    await expect(
-      handler.removeRequestsForNavigation(7, 0, 'new-document'),
-    ).resolves.toBe(2);
-    expect(
-      storage[LocalStorageKeyEnum.__REQUEST_HANDLER].requestsData.map(
-        (data: any) => data.request_id,
-      ),
-    ).toEqual([3]);
-  });
 });

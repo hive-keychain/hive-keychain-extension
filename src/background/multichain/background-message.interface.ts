@@ -18,6 +18,7 @@ export type BaseBackgroundMessage = {
   value?: any;
   key?: string;
   documentIdentity?: string;
+  lifecycleId?: string;
 };
 
 export type SendRequestMessage = {
@@ -26,6 +27,7 @@ export type SendRequestMessage = {
   domain: string;
   request_id: number;
   documentIdentity: string;
+  lifecycleId?: string;
 };
 
 export type BackgroundMessage = BaseBackgroundMessage | SendRequestMessage;

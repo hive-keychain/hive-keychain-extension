@@ -84,6 +84,7 @@ export const performHiveOperation = async (
           frameId: source?.frameId,
           documentId: source?.documentId,
           documentIdentity: source?.documentIdentity,
+          lifecycleId: source?.lifecycleId,
         }
       : undefined;
   const requestData = locator

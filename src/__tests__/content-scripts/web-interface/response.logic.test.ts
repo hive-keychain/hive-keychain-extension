@@ -23,6 +23,13 @@ describe('response.logic tests:\n', () => {
   } as KeychainRequest;
 
   const req = {} as KeychainRequest;
+  const lifecycle = {
+    documentIdentity: 'isolated-document',
+    sendWithConnection: jest.fn(async (send: (lifecycleId: string) => void) => {
+      send('registered-connection');
+      return true;
+    }),
+  };
 
   afterEach(() => {
     jest.clearAllMocks();
@@ -48,22 +55,23 @@ describe('response.logic tests:\n', () => {
     });
   });
   describe('sendRequestToBackground cases:\n', () => {
-    it('Must call sendMessage', () => {
+    it('Must call sendMessage', async () => {
       const sSendMessage = jest
         .spyOn(chrome.runtime, 'sendMessage')
         .mockImplementation(async () => undefined);
 
-      sendRequestToBackground(req, chrome);
+      await sendRequestToBackground(req, lifecycle);
       expect(sSendMessage).toHaveBeenCalledWith({
         command: 'sendRequest',
         request: req,
         domain: window.location.hostname,
         request_id: req.request_id,
         documentIdentity: expect.any(String),
+        lifecycleId: 'registered-connection',
       });
     });
 
-    it('does not allow a dApp request field to override document identity', () => {
+    it('does not allow dApp request fields to override document or connection identity', async () => {
       const sendMessage = jest
         .spyOn(chrome.runtime, 'sendMessage')
         .mockImplementation(async () => undefined);
@@ -71,14 +79,16 @@ describe('response.logic tests:\n', () => {
         request_id: 4,
         type: KeychainRequestTypes.convert,
         documentIdentity: 'dapp-controlled',
+        lifecycleId: 'dapp-controlled',
       } as unknown as KeychainRequest;
 
-      sendRequestToBackground(request, chrome);
+      await sendRequestToBackground(request, lifecycle);
 
       expect(sendMessage).toHaveBeenCalledWith(
         expect.objectContaining({
           request,
           documentIdentity: expect.not.stringMatching('dapp-controlled'),
+          lifecycleId: 'registered-connection',
         }),
       );
     });
@@ -94,9 +104,10 @@ describe('response.logic tests:\n', () => {
         .spyOn(window, 'postMessage')
         .mockImplementation(() => {});
 
-      sendRequestToBackground(cyclicRequest, chrome);
+      sendRequestToBackground(cyclicRequest, lifecycle);
 
       expect(sendMessage).not.toHaveBeenCalled();
+      expect(lifecycle.sendWithConnection).not.toHaveBeenCalled();
       expect(postMessage).toHaveBeenCalledWith(
         {
           type: 'hive_keychain_response',
@@ -121,7 +132,7 @@ describe('response.logic tests:\n', () => {
         params: [],
       };
 
-      await sendEvmRequestToBackground(evmReq, chrome);
+      await sendEvmRequestToBackground(evmReq, lifecycle);
 
       expect(sSendMessage).toHaveBeenCalledWith({
         command: 'sendEvmRequest',
@@ -134,6 +145,7 @@ describe('response.logic tests:\n', () => {
         },
         request_id: evmReq.request_id,
         documentIdentity: expect.any(String),
+        lifecycleId: 'registered-connection',
       });
     });
   });

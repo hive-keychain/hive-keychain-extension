@@ -13,6 +13,7 @@ export type {
 export const getPendingRequestSource = (
   sender: chrome.runtime.MessageSender,
   documentIdentity: unknown,
+  lifecycleId?: unknown,
 ): PendingRequestSource | null => {
   const tab = sender.tab?.id;
   const origin = getOriginFromMessageSender(sender);
@@ -31,6 +32,7 @@ export const getPendingRequestSource = (
     frameId: sender.frameId ?? 0,
     ...(sender.documentId ? { documentId: sender.documentId } : {}),
     documentIdentity,
+    ...(typeof lifecycleId === 'string' && lifecycleId ? { lifecycleId } : {}),
     origin,
   };
 };
@@ -47,7 +49,8 @@ export const isPendingRequestSourceMatch = (
   if (
     left.tab !== right.tab ||
     left.frameId !== right.frameId ||
-    left.origin !== right.origin
+    left.origin !== right.origin ||
+    left.lifecycleId !== right.lifecycleId
   ) {
     return false;
   }

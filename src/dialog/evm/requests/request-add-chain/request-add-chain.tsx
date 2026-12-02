@@ -42,6 +42,7 @@ export const RequestAddEvmChain = (props: Props) => {
         tab,
         domain: dappInfo.domain,
         origin: dappInfo.origin,
+        requestSource: dappInfo.requestSource,
       },
     });
     window.close();

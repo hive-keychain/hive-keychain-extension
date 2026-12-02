@@ -16,10 +16,12 @@ const getAccountsForOriginMock = jest.fn();
 const getChainIdForOriginMock = jest.fn();
 const persistEvmDappLogoForDomainMock = jest.fn();
 const tabsSendMessageMock = jest.fn();
+const isCurrentDocumentMock = jest.fn();
+const executeInternalSubmissionMock = jest.fn();
 
-const createDeferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
+const createDeferred = <T = void>() => {
+  let resolve!: (result: T) => void;
+  const promise = new Promise<T>((res) => {
     resolve = res;
   });
   return { promise, resolve };
@@ -43,6 +45,18 @@ jest.mock('@background/evm/requests/operations/perform-operation', () => ({
 jest.mock('@background/evm/requests/evm-request-handler', () => ({
   EvmRequestHandler: {
     getFromLocalStorage: (...args: any[]) => getFromLocalStorageMock(...args),
+  },
+}));
+
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: {
+    isCurrent: (...args: unknown[]) => isCurrentDocumentMock(...args),
+  },
+}));
+
+jest.mock('src/utils/evm/evm-submission-client.utils', () => ({
+  EvmSubmissionClientUtils: {
+    execute: (...args: unknown[]) => executeInternalSubmissionMock(...args),
   },
 }));
 
@@ -95,6 +109,7 @@ describe('evm service worker', () => {
       (path: string) => `chrome-extension://keychain-test-extension/${path}`,
     );
     initEvmRequestHandlerMock.mockResolvedValue(undefined);
+    isCurrentDocumentMock.mockReturnValue(true);
     performEvmOperationMock.mockResolvedValue(undefined);
     setAccountsForOriginMock.mockResolvedValue([]);
     setChainIdForOriginMock.mockResolvedValue('0x2105');
@@ -160,6 +175,7 @@ describe('evm service worker', () => {
   it('persists a custom chain and retries the original switch request', async () => {
     const requestHandler = {
       setRequestDialogByLocator: jest.fn(),
+      getRequestDataByLocator: jest.fn(),
     };
     getFromLocalStorageMock.mockResolvedValue(requestHandler);
 
@@ -180,7 +196,15 @@ describe('evm service worker', () => {
       domain: 'example.app',
       protocol: 'https:',
       logo: '',
+      requestSource: {
+        tab: 12,
+        frameId: 0,
+        origin: 'https://example.app',
+        documentIdentity: 'document',
+        lifecycleId: 'connection',
+      },
     };
+    requestHandler.getRequestDataByLocator.mockReturnValue({ request, dappInfo });
     const requestedChain = {
       type: 'EVM',
       isCustom: true,
@@ -216,11 +240,8 @@ describe('evm service worker', () => {
     expect(requestHandler.setRequestDialogByLocator).toHaveBeenCalledWith(
       {
         requestId: 99,
-        tab: 12,
-        origin: 'https://example.app',
+        ...dappInfo.requestSource,
       },
-      undefined,
-      undefined,
     );
     expect(initEvmRequestHandlerMock).toHaveBeenCalledWith(
       request,
@@ -244,19 +265,25 @@ describe('evm service worker', () => {
       name: 'Polygon',
       chainId: '0x89',
     };
+    const request = { request_id: 4 };
+    const dappInfo = {
+      origin: 'https://example.app',
+      domain: 'example.app',
+      protocol: 'https:',
+      logo: '',
+      requestSource: { tab: 12, frameId: 0, origin: 'https://example.app', lifecycleId: 'connection' },
+    };
+    getFromLocalStorageMock.mockResolvedValue({
+      getRequestDataByLocator: jest.fn().mockReturnValue({ request, dappInfo }),
+    });
 
     await listener(
       {
         command: BackgroundCommand.ACCEPT_ADD_EVM_CHAIN,
         value: {
-          request: { request_id: 4 },
+          request,
           tab: 12,
-          dappInfo: {
-            origin: 'https://example.app',
-            domain: 'example.app',
-            protocol: 'https:',
-            logo: '',
-          },
+          dappInfo,
           requestedChain,
         },
       } as any,
@@ -543,7 +570,7 @@ describe('evm service worker', () => {
   });
 
   it('awaits cleanup after rejecting a connect request', async () => {
-    const cleanup = createDeferred();
+    const cleanup = createDeferred<number>();
     const requestHandler = {
       removeRequestByLocator: jest.fn().mockReturnValue(cleanup.promise),
     };
@@ -589,7 +616,7 @@ describe('evm service worker', () => {
     });
     expect(settled).toBe(false);
 
-    cleanup.resolve();
+    cleanup.resolve(1);
     await result;
 
     expect(settled).toBe(true);
@@ -605,6 +632,50 @@ describe('evm service worker', () => {
       },
       { frameId: 0 },
     );
+  });
+
+  it('rejects approval from a disconnected port even while the request is still in storage', async () => {
+    const request = { request_id: 105, method: EvmRequestMethod.PERSONAL_SIGN, params: [] };
+    const source = {
+      tab: 12,
+      frameId: 0,
+      origin: 'https://example.app',
+      documentIdentity: 'isolated',
+      lifecycleId: 'closed-connection',
+    };
+    getFromLocalStorageMock.mockResolvedValue({
+      getRequestDataByLocator: jest.fn().mockReturnValue({
+        request,
+        dappInfo: { origin: source.origin, requestSource: source },
+      }),
+    });
+    isCurrentDocumentMock.mockReturnValue(false);
+    const listener = await importListener();
+    await listener({
+      command: BackgroundCommand.ACCEPT_EVM_TRANSACTION,
+      value: { request, tab: 12, origin: source.origin, requestSource: source },
+    }, getInternalSender(), jest.fn());
+
+    expect(isCurrentDocumentMock).toHaveBeenCalledWith(source);
+    expect(performEvmOperationMock).not.toHaveBeenCalled();
+  });
+
+  it('executes an internal transaction submission without a document connection', async () => {
+    const listener = await importListener();
+    const sendResponse = jest.fn();
+    isCurrentDocumentMock.mockReturnValue(false);
+    executeInternalSubmissionMock.mockResolvedValue('result');
+    const value = { command: 'internal' };
+
+    expect(listener({
+      command: BackgroundCommand.EVM_TRANSACTION_SUBMISSION,
+      value,
+    }, getInternalSender(), sendResponse)).toBe(true);
+    await flushAsync();
+
+    expect(executeInternalSubmissionMock).toHaveBeenCalledWith(value);
+    expect(isCurrentDocumentMock).not.toHaveBeenCalled();
+    expect(sendResponse).toHaveBeenCalledWith({ success: true, result: 'result' });
   });
 
   it('awaits the EVM operation after confirming a transaction request', async () => {

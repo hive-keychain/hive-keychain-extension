@@ -32,5 +32,6 @@ export const handleNonExistingMethod = async (
     frameId: dappInfo.requestSource?.frameId,
     documentId: dappInfo.requestSource?.documentId,
     documentIdentity: dappInfo.requestSource?.documentIdentity,
+    lifecycleId: dappInfo.requestSource?.lifecycleId,
   });
 };

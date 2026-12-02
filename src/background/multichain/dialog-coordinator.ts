@@ -17,6 +17,8 @@ import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 let lastDispatchedDialogMessage: ConfirmDialogMessage | null = null;
 let dialogRequestOrderMutationQueue: Promise<void> = Promise.resolve();
+let dialogSyncQueue: Promise<void> = Promise.resolve();
+let dialogDispatchVersion = 0;
 
 const enqueueDialogRequestOrderMutation = <T>(mutation: () => Promise<T>) => {
   const runMutation = dialogRequestOrderMutationQueue.then(
@@ -47,7 +49,7 @@ export const getNextDialogRequestOrder = async () => {
   });
 };
 
-export const syncSharedDialogWindow = async (
+const updateSharedDialogWindow = async (
   overrides?: Partial<RequestHandlers>,
 ) => {
   const handlers = overrides
@@ -61,10 +63,11 @@ export const syncSharedDialogWindow = async (
     handlers,
   );
   if (!visibleRequests.length) {
+    dialogDispatchVersion += 1;
     lastDispatchedDialogMessage = null;
     const windowId = await getDialogWindowId();
     if (windowId) {
-      removeWindow(windowId);
+      await removeWindow(windowId);
     }
     return;
   }
@@ -86,8 +89,10 @@ export const syncSharedDialogWindow = async (
     confirmMessage,
   );
 
+  const dispatchVersion = ++dialogDispatchVersion;
   await createOrUpdateDialog(
     () => {
+      if (dispatchVersion !== dialogDispatchVersion) return;
       CommunicationUtils.runtimeSendMessage(message);
       lastDispatchedDialogMessage = confirmMessage;
     },
@@ -96,4 +101,10 @@ export const syncSharedDialogWindow = async (
     height,
     { focus: !queueGrowthOnly },
   );
+};
+
+export const syncSharedDialogWindow = (overrides?: Partial<RequestHandlers>) => {
+  const sync = dialogSyncQueue.then(() => updateSharedDialogWindow(overrides));
+  dialogSyncQueue = sync.catch(() => undefined);
+  return sync;
 };

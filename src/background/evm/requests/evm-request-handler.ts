@@ -1,9 +1,9 @@
-import { EvmUnrestrictedMethods } from '@background/evm/evm-methods/evm-methods.list';
 import { EvmRequestAccountUtils } from '@background/evm/requests/evm-request-account.utils';
 import { initEvmRequestHandler } from '@background/evm/requests/init';
 import { syncSharedDialogWindow } from '@background/multichain/dialog-coordinator';
 import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   getPendingRequestLocator,
   getPendingRequestSource,
@@ -102,7 +102,11 @@ export class EvmRequestHandler {
     sender: chrome.runtime.MessageSender,
     msg: KeychainEvmRequestWrapper,
   ) {
-    const source = getPendingRequestSource(sender, msg.documentIdentity);
+    const source = getPendingRequestSource(
+      sender,
+      msg.documentIdentity,
+      msg.lifecycleId,
+    );
     if (!source) {
       return;
     }
@@ -123,7 +127,11 @@ export class EvmRequestHandler {
     const payloadSize = RequestPayloadUtils.getRequestPayloadSize(
       {
         ...msg,
-        dappInfo: canonicalDappInfo,
+        lifecycleId: undefined,
+        dappInfo: {
+          ...canonicalDappInfo,
+          requestSource: { ...source, lifecycleId: undefined },
+        },
       },
       RequestPayloadUtils.getMaxRequestBytes('evm', msg.request.method),
     );
@@ -178,6 +186,7 @@ export class EvmRequestHandler {
             ],
           );
         },
+        () => PendingRequestLifecycle.isCurrent(source),
       );
     } catch (error) {
       Logger.warn(
@@ -197,11 +206,14 @@ export class EvmRequestHandler {
         msg.request.request_id,
         admissionResult.reason === 'request_pending'
           ? ProviderRpcErrorList.requestAlreadyPending
-          : ProviderRpcErrorList.requestLimitExceeded,
+          : admissionResult.reason === 'request_cancelled'
+            ? ProviderRpcErrorList.disconnected
+            : ProviderRpcErrorList.requestLimitExceeded,
       );
       return;
     }
 
+    if (!PendingRequestLifecycle.isCurrent(source)) return;
     await initEvmRequestHandler(
       msg.request,
       source.tab,
@@ -320,12 +332,13 @@ export class EvmRequestHandler {
     locator: EvmRequestLocator,
     shouldSyncDialog = true,
   ) {
-    await this.removeRequests((requestData) =>
+    const removedCount = await this.removeRequests((requestData) =>
       EvmRequestHandler.isRequestLocatorMatch(requestData, locator),
     );
     if (shouldSyncDialog) {
       await syncSharedDialogWindow();
     }
+    return removedCount;
   }
 
   async removePendingAccountRequestsForOrigin(
@@ -349,55 +362,34 @@ export class EvmRequestHandler {
     return removedRequests;
   }
 
-  async removeRequestsForTab(tab: number) {
-    return this.removeRequests((requestData) => requestData.tab === tab);
-  }
-
-  async removeRequestsForNavigation(
-    tab: number,
-    frameId: number,
-    documentId?: string,
+  static async removeStoredRequests(
+    matches: (request: EvmRequestData) => boolean,
   ) {
-    return this.removeRequests((requestData) => {
-      if (requestData.tab !== tab) return false;
-      const source = requestData.dappInfo?.requestSource;
-      if (!source) return frameId === 0;
-      return (
-        source.frameId === frameId &&
-        (!documentId || source.documentId !== documentId)
+    return EvmRequestHandler.enqueueStorageMutation(async () => {
+      const params = await LocalStorageUtils.getValueFromLocalStorage(
+        LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
       );
+      const removed: EvmRequestData[] = [];
+      const storedRequests: EvmRequestData[] = params?.requestsData ?? [];
+      const requestsData = storedRequests.filter((request) => {
+        if (!matches(request)) return true;
+        removed.push(request);
+        return false;
+      });
+      if (removed.length) {
+        await LocalStorageUtils.saveValueInLocalStorage(
+          LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
+          { ...params, requestsData },
+        );
+      }
+      return removed;
     });
-  }
-
-  async rehydrateNonInteractiveRequests() {
-    const pendingRequests = [...this.requestsData];
-
-    for (const requestData of pendingRequests) {
-      const { request, tab, dappInfo } = requestData;
-      if (
-        !request ||
-        tab == null ||
-        !dappInfo ||
-        !EvmUnrestrictedMethods.includes(request.method)
-      ) {
-        continue;
-      }
-
-      const locator = this.getRequestLocator(requestData);
-      if (!locator || !this.getRequestDataByLocator(locator)) continue;
-
-      if (!dappInfo.requestSource) {
-        await this.removeRequestByLocator(locator, false);
-        continue;
-      }
-
-      await initEvmRequestHandler(request, tab, dappInfo, this);
-    }
   }
 
   // Local storage methods
 
   static async getFromLocalStorage() {
+    await evmRequestHandlerMutationQueue;
     const windowId = await LocalStorageUtils.getValueFromLocalStorage(
       LocalStorageKeyEnum.DIALOG_WINDOW_ID,
     );
@@ -415,12 +407,6 @@ export class EvmRequestHandler {
             requestData.dappInfo?.requestSource,
           ),
       );
-      if (requestsData.length !== requestHandlersParams.requestsData.length) {
-        await LocalStorageUtils.saveValueInLocalStorage(
-          LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
-          { ...requestHandlersParams, requestsData },
-        );
-      }
       await handler.initFromLocalStorage(
         requestsData,
         // requestHandlersParams.accounts,
@@ -461,7 +447,10 @@ export class EvmRequestHandler {
           LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
         );
       const requestsData =
-        requestHandlersParams?.requestsData ?? handler.requestsData;
+        requestHandlersParams?.requestsData ??
+        handler.requestsData.filter(
+          (request) => !request.dappInfo?.requestSource?.lifecycleId,
+        );
       const nextRequestsData = await mutate(requestsData);
 
       await LocalStorageUtils.saveValueInLocalStorage(
@@ -506,7 +495,10 @@ export class EvmRequestHandler {
     ) {
       const source = requestData.dappInfo?.requestSource;
       if (!source) {
-        return locator.frameId === undefined || locator.frameId === 0;
+        return (
+          !locator.lifecycleId &&
+          (locator.frameId === undefined || locator.frameId === 0)
+        );
       }
       if (
         (source.documentIdentity || locator.documentIdentity) &&
@@ -514,12 +506,14 @@ export class EvmRequestHandler {
       ) {
         return false;
       }
+      if (source.lifecycleId !== locator.lifecycleId) return false;
       if (locator.frameId === undefined) return true;
       return isPendingRequestSourceMatch(source, {
         tab: locator.tab,
         frameId: locator.frameId,
         documentId: locator.documentId,
         documentIdentity: locator.documentIdentity,
+        lifecycleId: locator.lifecycleId,
         origin: locator.origin,
       });
     }

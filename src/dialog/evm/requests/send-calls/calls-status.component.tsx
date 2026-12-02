@@ -26,6 +26,7 @@ export const CallsStatus = ({ data }: { data: EvmRequestMessage }) => {
               documentId: data.dappInfo.requestSource?.documentId,
               documentIdentity:
                 data.dappInfo.requestSource?.documentIdentity,
+              lifecycleId: data.dappInfo.requestSource?.lifecycleId,
             },
           },
         });

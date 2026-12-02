@@ -72,6 +72,7 @@ export const handleEvmError = async (
         frameId: source?.frameId,
         documentId: source?.documentId,
         documentIdentity: source?.documentIdentity,
+        lifecycleId: source?.lifecycleId,
       });
     };
     createOrUpdateDialog(callback, requestHandler);
@@ -83,6 +84,7 @@ export const handleEvmError = async (
       frameId: source?.frameId,
       documentId: source?.documentId,
       documentIdentity: source?.documentIdentity,
+      lifecycleId: source?.lifecycleId,
     });
   }
 };

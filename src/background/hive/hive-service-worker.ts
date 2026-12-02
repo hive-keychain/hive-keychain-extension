@@ -12,6 +12,7 @@ import { initHiveRequestHandler } from '@background/hive/requests/init';
 import { KeylessKeychainModule } from '@background/keyless-keychain.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
 import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   KeychainRequest,
   KeychainRequestWrapper,
@@ -111,7 +112,8 @@ const chromeMessageHandler = async (
             if (
               requestData.tab == null ||
               !requestData.request ||
-              !requestData.domain
+              !requestData.domain ||
+              !PendingRequestLifecycle.isCurrent(requestData.source)
             ) {
               continue;
             }
@@ -136,12 +138,22 @@ const chromeMessageHandler = async (
     case BackgroundCommand.REGISTER_FROM_DIALOG: {
       const { mk, domain, data, tab, requestSource } =
         backgroundMessage.value;
+      const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
+      if (
+        !PendingRequestLifecycle.isCurrent(requestSource) ||
+        !requestHandler.getRequestDataByLocator({
+          ...requestSource,
+          requestId: data.request_id,
+        })
+      ) {
+        break;
+      }
       MkModule.saveMk(mk);
       initHiveRequestHandler(
         data,
         tab,
         domain,
-        await HiveRequestsHandler.getFromLocalStorage(),
+        requestHandler,
         requestSource,
       );
       break;
@@ -153,7 +165,7 @@ const chromeMessageHandler = async (
         requestHandler,
         backgroundMessage.value,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn('Cannot perform Hive operation: pending request not found');
         break;
       }
@@ -178,6 +190,16 @@ const chromeMessageHandler = async (
         break;
       }
       const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
+      const removed = await requestHandler.removeRequestByLocator({
+        requestId: request_id,
+        tab,
+        origin,
+        frameId: requestSource?.frameId,
+        documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
+        lifecycleId: requestSource?.lifecycleId,
+      });
+      if (!removed) break;
       await DocumentResponseUtils.send(
         requestSource,
         {
@@ -185,14 +207,6 @@ const chromeMessageHandler = async (
           msg: messageValue,
         },
       );
-      await requestHandler.removeRequestByLocator({
-        requestId: request_id,
-        tab,
-        origin,
-        frameId: requestSource?.frameId,
-        documentId: requestSource?.documentId,
-        documentIdentity: requestSource?.documentIdentity,
-      });
       break;
     }
     case BackgroundCommand.UPDATE_AUTOLOCK:
@@ -210,7 +224,7 @@ const chromeMessageHandler = async (
         backgroundMessage.value,
         true,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn('Cannot perform keyless Hive operation: pending request not found');
         break;
       }
@@ -230,7 +244,7 @@ const chromeMessageHandler = async (
         backgroundMessage.value,
         true,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn(
           'Cannot register keyless Hive operation: pending request not found',
         );
@@ -269,6 +283,9 @@ export const performOperationFromIndex = async (
   domain?: string,
   source?: PendingRequestSource,
 ) => {
+  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) {
+    return;
+  }
   await performHiveOperation(
     requestHandler,
     request,
@@ -292,6 +309,9 @@ export const performKeylessOperation = async (
   domain: string,
   source: PendingRequestSource,
 ) => {
+  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) {
+    return;
+  }
   KeylessKeychainModule.handleOperation(
     requestHandler,
     request,

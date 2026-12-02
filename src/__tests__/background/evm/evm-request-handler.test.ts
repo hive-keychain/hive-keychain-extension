@@ -38,6 +38,10 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
   syncSharedDialogWindow: jest.fn(),
 }));
 
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: { isCurrent: jest.fn(() => true) },
+}));
+
 jest.mock('src/utils/vault.utils', () => ({
   __esModule: true,
   default: {
@@ -528,7 +532,7 @@ describe('evm-request-handler tests:\n', () => {
     );
   });
 
-  it('discards persisted legacy requests without document identity', async () => {
+  it('excludes legacy requests without document identity from loaded requests', async () => {
     storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
       requestsData: [
         {
@@ -559,141 +563,7 @@ describe('evm-request-handler tests:\n', () => {
     expect(handler.requestsData.map((request) => request.request_id)).toEqual([
       21,
     ]);
-    expect(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER].requestsData,
-    ).toHaveLength(1);
+    expect(mockSaveValueInLocalStorage).not.toHaveBeenCalled();
   });
 
-  it('removes only requests from the previous frame document', async () => {
-    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
-      requestsData: [
-        {
-          request_id: 1,
-          tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 2,
-              documentId: 'old-document',
-              origin: 'https://iframe.example',
-            },
-          },
-        },
-        {
-          request_id: 2,
-          tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 2,
-              documentId: 'new-document',
-              origin: 'https://iframe.example',
-            },
-          },
-        },
-        {
-          request_id: 3,
-          tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 3,
-              documentId: 'other-frame',
-              origin: 'https://iframe.example',
-            },
-          },
-        },
-      ],
-    };
-    const handler = new EvmRequestHandler();
-
-    await expect(
-      handler.removeRequestsForNavigation(7, 2, 'new-document'),
-    ).resolves.toBe(1);
-    expect(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER].requestsData.map(
-        (data: any) => data.request_id,
-      ),
-    ).toEqual([2, 3]);
-  });
-
-  it('removes legacy non-interactive requests during rehydration', async () => {
-    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
-      requestsData: [
-        {
-          request_id: 21,
-          tab: 7,
-          request: {
-            request_id: 21,
-            method: EvmRequestMethod.CALL,
-            params: [],
-          },
-          dappInfo: { origin: 'https://legacy.example' },
-        },
-        {
-          request_id: 22,
-          tab: 7,
-          request: {
-            request_id: 22,
-            method: EvmRequestMethod.PERSONAL_SIGN,
-            params: [],
-          },
-          dappInfo: { origin: 'https://legacy.example' },
-        },
-      ],
-    };
-    const handler = new EvmRequestHandler();
-    await handler.initFromLocalStorage(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER]!.requestsData,
-    );
-
-    await handler.rehydrateNonInteractiveRequests();
-
-    expect(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER]!.requestsData.map(
-        (requestData: any) => requestData.request_id,
-      ),
-    ).toEqual([22]);
-    expect(initEvmRequestHandlerMock).not.toHaveBeenCalled();
-  });
-
-  it('reprocesses document-scoped non-interactive requests during rehydration', async () => {
-    const source = {
-      tab: 7,
-      frameId: 2,
-      documentId: 'document-a',
-      origin: 'https://iframe.example',
-    };
-    const request = {
-      request_id: 23,
-      method: EvmRequestMethod.CALL,
-      params: [],
-    };
-    const requestData = {
-      request_id: request.request_id,
-      tab: source.tab,
-      request,
-      dappInfo: {
-        origin: source.origin,
-        domain: 'iframe.example',
-        protocol: 'https:',
-        logo: '',
-        requestSource: source,
-      },
-    };
-    const handler = new EvmRequestHandler();
-    await handler.initFromLocalStorage([requestData]);
-
-    await handler.rehydrateNonInteractiveRequests();
-
-    expect(initEvmRequestHandlerMock).toHaveBeenCalledWith(
-      request,
-      source.tab,
-      requestData.dappInfo,
-      handler,
-    );
-  });
 });

@@ -1,4 +1,5 @@
 import MkModule from '@background/hive/modules/mk.module';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   HiveRequestLocator,
   HiveRequestsHandler,
@@ -64,6 +65,7 @@ export const initHiveRequestHandler = async (
   }
   const { username, type } = request;
   const mk = await MkModule.getMk();
+  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   Logger.info('Initializing request logic');
   if (
     !items.accounts &&
@@ -125,6 +127,7 @@ export const initHiveRequestHandler = async (
     } else {
       requestHandler.accounts = accounts;
     }
+    if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
 
     let account = accounts.find((e) => e.name === username);
     if (type === KeychainRequestTypes.addAccount) {

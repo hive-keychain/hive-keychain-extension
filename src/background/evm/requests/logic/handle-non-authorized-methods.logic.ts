@@ -78,6 +78,7 @@ export const handleNonAuthorizedMethods = async (
       frameId: source?.frameId,
       documentId: source?.documentId,
       documentIdentity: source?.documentIdentity,
+      lifecycleId: source?.lifecycleId,
     });
   };
   createOrUpdateDialog(callback, requestHandler);

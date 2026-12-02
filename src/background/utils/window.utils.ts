@@ -9,13 +9,13 @@ export const waitUntilDialogIsReady = async (
   ms: number,
   command: MultisigDialogCommand.READY_MULTISIG | DialogCommand.READY,
   callback: () => void,
-  nb = 0,
+  shouldWait = () => true,
 ) => {
-  nb++;
-  if (await askIfReady(ms, command)) {
-    callback();
-  } else {
-    waitUntilDialogIsReady(ms, command, callback, nb);
+  while (shouldWait()) {
+    if (await askIfReady(ms, command)) {
+      if (shouldWait()) callback();
+      return;
+    }
   }
 };
 /* istanbul ignore next */

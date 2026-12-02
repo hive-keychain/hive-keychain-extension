@@ -21,9 +21,8 @@ import { performEvmOperation } from '@background/evm/requests/operations/perform
 import MkModule from '@background/hive/modules/mk.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
 import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
-import {
-  getPendingRequestSource,
-} from '@background/multichain/pending-request.interface';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
+import { getPendingRequestSource } from '@background/multichain/pending-request.interface';
 import {
   EvmEventName,
   KeychainEvmRequestWrapper,
@@ -54,7 +53,6 @@ import { EvmSubmissionClientUtils } from 'src/utils/evm/evm-submission-client.ut
 import Logger from 'src/utils/logger.utils';
 import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
 
-let pendingRequestRehydration: Promise<void> = Promise.resolve();
 const ENS_HOSTNAME_PATTERN = /^(?:[a-z0-9-]+\.)+eth$/i;
 const CONTENT_SCRIPT_COMMANDS: ReadonlySet<BackgroundMessage['command']> =
   new Set([
@@ -92,11 +90,6 @@ const initializeServiceWorker = async () => {
   Object.assign(global, { contextType: 'service_worker' });
 
   Logger.info('Starting EVM service worker');
-  pendingRequestRehydration = EvmRequestHandler.getFromLocalStorage()
-    .then((requestHandler) => requestHandler.rehydrateNonInteractiveRequests())
-    .catch((error) => {
-      Logger.error('Unable to rehydrate pending EVM requests', error);
-    });
   initializeEvmProviderRegistration();
   EvmIncomingTransactionsModule.start();
   EvmLightNodeRegistrationModule.initialize();
@@ -185,7 +178,6 @@ const chromeMessageHandler = async (
     return;
   }
 
-  await pendingRequestRehydration;
   Logger.log(
     'Background message evm service worker',
     backgroundMessage.command,
@@ -262,18 +254,30 @@ const chromeMessageHandler = async (
       break;
     }
     case BackgroundCommand.UNLOCK_FROM_DIALOG: {
-      const { mk, data, tab, request_id } = backgroundMessage.value;
+      const { mk, data, request_id } = backgroundMessage.value;
 
       if (data.command === DialogCommand.UNLOCK_EVM) {
         const login = await MkModule.login(mk);
         if (login) {
           MkModule.saveMk(mk);
-          await initEvmRequestHandler(
-            data.msg.data,
-            tab,
-            data.dappInfo,
-            await EvmRequestHandler.getFromLocalStorage(),
-          );
+          const requestHandler = await EvmRequestHandler.getFromLocalStorage();
+          const source = data.dappInfo?.requestSource;
+          const pending = source && requestHandler.getRequestDataByLocator({
+            ...source,
+            requestId: request_id,
+          });
+          if (
+            pending?.request &&
+            pending.dappInfo &&
+            PendingRequestLifecycle.isCurrent(source)
+          ) {
+            await initEvmRequestHandler(
+              pending.request,
+              pending.tab,
+              pending.dappInfo,
+              requestHandler,
+            );
+          }
         } else {
           CommunicationUtils.runtimeSendMessage({
             ...data,
@@ -305,10 +309,14 @@ const chromeMessageHandler = async (
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
         documentIdentity: requestSource?.documentIdentity,
+        lifecycleId: requestSource?.lifecycleId,
       };
       const requestHandler = await EvmRequestHandler.getFromLocalStorage();
       const requestData = requestHandler?.getRequestDataByLocator(locator);
-      if (requestData?.tab === null || requestData?.tab === undefined) {
+      if (
+        requestData?.tab == null ||
+        !PendingRequestLifecycle.isCurrent(requestData.dappInfo?.requestSource)
+      ) {
         break;
       }
 
@@ -366,9 +374,13 @@ const chromeMessageHandler = async (
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
         documentIdentity: requestSource?.documentIdentity,
+        lifecycleId: requestSource?.lifecycleId,
       };
       const requestData = requestHandler.getRequestDataByLocator(locator);
-      if (!requestData?.request) {
+      if (
+        !requestData?.request ||
+        !PendingRequestLifecycle.isCurrent(requestData.dappInfo?.requestSource)
+      ) {
         Logger.warn('Cannot perform EVM operation: pending request not found');
         break;
       }
@@ -407,15 +419,18 @@ const chromeMessageHandler = async (
           error: ProviderRpcErrorList.userReject as ProviderRpcError,
         },
       } as BackgroundMessage;
-      await DocumentResponseUtils.send(requestSource, rejectionMessage);
-      await requestHandler.removeRequestByLocator({
+      const removed = await requestHandler.removeRequestByLocator({
         requestId: request.request_id,
         tab,
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
         documentIdentity: requestSource?.documentIdentity,
+        lifecycleId: requestSource?.lifecycleId,
       });
+      if (removed) {
+        await DocumentResponseUtils.send(requestSource, rejectionMessage);
+      }
       break;
     }
     case BackgroundCommand.GET_CHAIN_FROM_PROVIDER: {
@@ -453,15 +468,28 @@ const chromeMessageHandler = async (
     case BackgroundCommand.ACCEPT_ADD_EVM_CHAIN: {
       const { request, tab, dappInfo, requestedChain } =
         backgroundMessage.value;
+      const requestHandler = await EvmRequestHandler.getFromLocalStorage();
+      const source = dappInfo.requestSource;
+      const pending = source && requestHandler.getRequestDataByLocator({
+        ...source,
+        requestId: request.request_id,
+      });
+      if (
+        !pending?.request ||
+        !pending.dappInfo ||
+        !PendingRequestLifecycle.isCurrent(source)
+      ) {
+        break;
+      }
 
       await ChainUtils.addChainToSetupChains(requestedChain);
       await registerApprovedEvmChain(requestedChain);
 
       await initEvmRequestHandler(
-        request,
+        pending.request,
         tab,
-        dappInfo,
-        await EvmRequestHandler.getFromLocalStorage(),
+        pending.dappInfo,
+        requestHandler,
       );
       break;
     }
@@ -474,24 +502,29 @@ const chromeMessageHandler = async (
           requestedChain: EvmChain;
         };
       const requestHandler = await EvmRequestHandler.getFromLocalStorage();
+      const source = dappInfo.requestSource;
+      if (!source) break;
+      const locator = { ...source, requestId: request.request_id };
+      const pending = requestHandler.getRequestDataByLocator(locator);
+      if (
+        !pending?.request ||
+        !pending.dappInfo ||
+        !PendingRequestLifecycle.isCurrent(source)
+      ) {
+        break;
+      }
 
       await ChainUtils.addCustomChain(requestedChain);
       if (requestedChain.rpcs.length > 0) {
         await EvmRpcUtils.setActiveRpc(requestedChain.rpcs[0], requestedChain);
       }
-      await requestHandler?.setRequestDialogByLocator(
-        {
-          requestId: request.request_id,
-          tab,
-          origin: dappInfo.origin,
-          frameId: dappInfo.requestSource?.frameId,
-          documentId: dappInfo.requestSource?.documentId,
-          documentIdentity: dappInfo.requestSource?.documentIdentity,
-        },
-        undefined,
-        undefined,
+      await requestHandler.setRequestDialogByLocator(locator);
+      await initEvmRequestHandler(
+        pending.request,
+        tab,
+        pending.dappInfo,
+        requestHandler,
       );
-      await initEvmRequestHandler(request, tab, dappInfo, requestHandler);
       break;
     }
   }
@@ -505,6 +538,9 @@ const previewEvmDecryptMessage = async (
     throw new Error('No request handler');
   }
   const requestData = requestHandler.getRequestDataByLocator(locator);
+  if (!PendingRequestLifecycle.isCurrent(requestData?.dappInfo?.requestSource)) {
+    throw new Error('Pending request not found');
+  }
   const request = requestData?.request;
   const encryptedMessage = request?.params?.[0];
   const accountAddress = request?.params?.[1];
@@ -564,14 +600,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     void (async () => {
-      await pendingRequestRehydration;
       if (message.command === BackgroundCommand.EVM_TRANSACTION_SUBMISSION) {
         return EvmSubmissionClientUtils.execute(message.value);
       }
       const handler = await EvmRequestHandler.getFromLocalStorage();
       const record = handler.getRequestDataByLocator(message.value.locator);
-      if (!record?.request || !record.dappInfo)
+      if (
+        !record?.request ||
+        !record.dappInfo ||
+        !PendingRequestLifecycle.isCurrent(record.dappInfo.requestSource)
+      ) {
         throw { code: 4100, message: 'Pending request not found' };
+      }
       const locator = handler.getRequestLocator(record)!;
       if (
         message.command === BackgroundCommand.PREVIEW_EVM_CALLS &&
@@ -636,7 +676,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     const value = (
       message as {
-        value?: { request_id?: number; tab?: number; origin?: string };
+        value?: Omit<EvmRequestLocator, 'requestId'> & { request_id?: number };
       }
     ).value;
     const request_id = value?.request_id;
@@ -645,9 +685,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
     void previewEvmDecryptMessage({
+      ...value,
       requestId: request_id,
-      tab: value.tab,
-      origin: value.origin,
     })
       .then((plaintext) => sendResponse({ success: true, plaintext }))
       .catch((err) =>

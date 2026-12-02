@@ -174,6 +174,7 @@ export const SendCalls = ({
       frameId: data.dappInfo.requestSource?.frameId,
       documentId: data.dappInfo.requestSource?.documentId,
       documentIdentity: data.dappInfo.requestSource?.documentIdentity,
+      lifecycleId: data.dappInfo.requestSource?.lifecycleId,
     }),
     [request.request_id, data.tab, data.dappInfo],
   );

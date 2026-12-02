@@ -65,7 +65,7 @@ export const DialogConfirmationPage = ({
 
     if (isConfirmMessage(queuedMessage)) {
       const source = getMessageRequestSource(queuedMessage);
-      return `${queuedMessage.command}-${queuedMessage.tab}-${source?.frameId ?? 0}-${source?.documentId ?? 'legacy'}-${source?.documentIdentity ?? 'legacy-context'}-${queuedMessage.request.request_id}`;
+      return `${queuedMessage.command}-${queuedMessage.tab}-${source?.frameId ?? 0}-${source?.documentId ?? 'legacy'}-${source?.documentIdentity ?? 'legacy-context'}-${source?.lifecycleId ?? 'legacy-connection'}-${queuedMessage.request.request_id}`;
     }
 
     return `${queuedMessage.command}-${index}`;
@@ -91,6 +91,7 @@ export const DialogConfirmationPage = ({
       itemSource?.frameId === source.frameId &&
       itemSource?.documentId === source.documentId &&
       itemSource?.documentIdentity === source.documentIdentity &&
+      itemSource?.lifecycleId === source.lifecycleId &&
       itemSource?.origin === source.origin
     );
   };

@@ -73,6 +73,7 @@ describe('multichain dialog lifecycle', () => {
       25,
       DialogCommand.READY,
       callback,
+      expect.any(Function),
     );
   });
 });

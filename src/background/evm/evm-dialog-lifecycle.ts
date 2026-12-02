@@ -40,6 +40,7 @@ export const onRemoveEvm = async (winId: number) => {
             documentId: requestData.dappInfo?.requestSource?.documentId,
             documentIdentity:
               requestData.dappInfo?.requestSource?.documentIdentity,
+            lifecycleId: requestData.dappInfo?.requestSource?.lifecycleId,
           },
           false,
         );

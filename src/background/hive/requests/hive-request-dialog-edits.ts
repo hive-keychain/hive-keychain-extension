@@ -61,6 +61,7 @@ export const resolveAcceptedHiveRequest = (
         (requestData) =>
           requestData.request_id === requestId &&
           requestData.tab === tab &&
+          !requestData.source?.lifecycleId &&
           (!requestData.source || requestData.source.frameId === 0),
       );
   if (matchingRequests.length !== 1) return undefined;

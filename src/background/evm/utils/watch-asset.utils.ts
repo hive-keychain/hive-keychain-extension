@@ -106,6 +106,7 @@ const acceptWatchAssetRequest = async (
     frameId: source?.frameId,
     documentId: source?.documentId,
     documentIdentity: source?.documentIdentity,
+    lifecycleId: source?.lifecycleId,
   });
   await DocumentResponseUtils.send(
     source,

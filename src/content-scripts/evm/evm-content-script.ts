@@ -15,6 +15,13 @@ import {
   sendResponseToEvm,
 } from 'src/content-scripts/hive/web-interface/response.logic';
 import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
+import { createDocumentLifecycle } from 'src/content-scripts/document-lifecycle.utils';
+
+// Protected builds can share a webpack runtime with the Hive bridge.
+const documentContext = DocumentIdentityUtils.createContext();
+const lifecycle = createDocumentLifecycle(
+  documentContext.getDocumentIdentity(),
+);
 
 let subscriptionPort: chrome.runtime.Port | undefined;
 let subscriptionHeld = false;
@@ -69,7 +76,7 @@ const forwardEvmEvent = (event: RoutedEvmEvent) => {
 document.addEventListener(EvmEventName.REQUEST, async (request: any) => {
   try {
     const validatedRequest = validateEvmRequest(request.detail);
-    sendEvmRequestToBackground(validatedRequest, chrome);
+    await sendEvmRequestToBackground(validatedRequest, lifecycle);
   } catch (error) {
     const requestId = request.detail?.request_id;
     sendErrorToEvm({
@@ -101,11 +108,11 @@ chrome.runtime.onMessage.addListener(
     sendResp: (response?: any) => void,
   ) => {
     if (backgroundMessage.command === BackgroundCommand.SEND_EVM_RESPONSE) {
-      if (DocumentIdentityUtils.isResponseForCurrentDocument(backgroundMessage)) {
+      if (documentContext.isResponseForCurrentDocument(backgroundMessage)) {
         sendResponseToEvm(backgroundMessage.value);
       }
     } else if (backgroundMessage.command === BackgroundCommand.SEND_EVM_ERROR) {
-      if (DocumentIdentityUtils.isResponseForCurrentDocument(backgroundMessage)) {
+      if (documentContext.isResponseForCurrentDocument(backgroundMessage)) {
         sendErrorToEvm(backgroundMessage.value);
       }
     } else if (

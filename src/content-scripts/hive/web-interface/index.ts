@@ -10,6 +10,11 @@ import {
 import { KeychainRequest } from 'src/interfaces/keychain.interface';
 import Logger from 'src/utils/logger.utils';
 import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
+import { createDocumentLifecycle } from 'src/content-scripts/document-lifecycle.utils';
+
+const lifecycle = createDocumentLifecycle(
+  DocumentIdentityUtils.getDocumentIdentity(),
+);
 if (window.chrome) {
   //@ts-ignore
   window.chrome.storage = undefined;
@@ -49,7 +54,7 @@ document.addEventListener('swRequest_hive', (request: object) => {
   const validation = validateHiveRequest(req);
   const { error, value } = validation;
   if (!error && value) {
-    sendRequestToBackground(value, chrome);
+    void sendRequestToBackground(value, lifecycle);
     // if (prevReq) {
     //   cancelPreviousRequest(prevReq);
     // }

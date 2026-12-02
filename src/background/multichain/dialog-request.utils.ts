@@ -33,6 +33,7 @@ import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { isWhitelisted } from 'src/utils/preferences.utils';
 import { isPendingRequestSourceMatch } from '@background/multichain/pending-request.interface';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   anonymousRequests,
   getRequiredWifType,
@@ -193,10 +194,12 @@ export const getVisibleDialogRequests = async (
   const hiveRequests = (
     await Promise.all(
       hiveRequestHandler.requestsData.map(async (requestData) => {
+        const source = requestData.source;
         if (
           requestData.request_id == null ||
           requestData.tab == null ||
-          !(await isHiveDialogVisibleRequest(requestData))
+          !(await isHiveDialogVisibleRequest(requestData)) ||
+          (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source))
         ) {
           return null;
         }
@@ -218,10 +221,12 @@ export const getVisibleDialogRequests = async (
   const evmRequests = (
     await Promise.all(
       evmRequestHandler.requestsData.map(async (requestData) => {
+        const source = requestData.dappInfo?.requestSource;
         if (
           requestData.request_id == null ||
           requestData.tab == null ||
-          !(await isEvmDialogVisibleRequest(requestData))
+          !(await isEvmDialogVisibleRequest(requestData)) ||
+          (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source))
         ) {
           return null;
         }
