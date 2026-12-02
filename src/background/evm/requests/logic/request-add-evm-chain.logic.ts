@@ -19,7 +19,14 @@ export const requestAddEvmChain = async (
     chainId!,
   );
   const source = dappInfo.requestSource;
-  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
+  if (source?.lifecycleId) {
+    if (!PendingRequestLifecycle.isCurrent(source)) return;
+    const locator = { ...source, requestId: request.request_id };
+    await requestHandler.setRequestDialogByLocator(
+      locator, DialogCommand.REQUEST_ADD_EVM_CHAIN, { requestedChainId: chainId },
+    );
+    if (!(await requestHandler.transitionApproval(locator, undefined, 'add-chain'))) return;
+  }
 
   /* istanbul ignore next */
   createOrUpdateDialog(async () => {

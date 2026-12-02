@@ -279,8 +279,5 @@ export const performHiveOperation = async (
     if (shouldWhitelist) {
       await addToWhitelist(request.username!, domain, request.type);
     }
-    if (shouldWhitelist && delivery === 'dialog') {
-      await queueHandler.reprocessPendingRequests();
-    }
   }
 };

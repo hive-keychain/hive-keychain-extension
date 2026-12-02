@@ -380,6 +380,12 @@ export const initEvmRequestHandler = async (
     if (!accounts) {
       initializeWallet(requestHandler, tab!, request);
     } else if (!mk) {
+      if (
+        source?.lifecycleId &&
+        !(await requestHandler.transitionApproval(
+          { ...source, requestId: request.request_id }, undefined, 'unlock',
+        ))
+      ) return;
       await unlockWallet(
         requestHandler,
         tab!,
@@ -430,6 +436,12 @@ export const initEvmRequestHandler = async (
         EvmWatchAssetUtils.isWatchAssetRequest(request) &&
         (await EvmWatchAssetUtils.isTokenAlreadyWatched(chain, request))
       ) {
+        if (
+          source?.lifecycleId &&
+          !(await requestHandler.transitionApproval(
+            { ...source, requestId: request.request_id }, undefined, 'executing',
+          ))
+        ) return;
         await EvmWatchAssetUtils.acceptWatchAssetRequest(
           requestHandler,
           tab!,

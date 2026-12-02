@@ -18,6 +18,8 @@ import {
   ProviderRpcErrorList,
 } from '@interfaces/evm-provider.interface';
 import {
+  PendingApprovalStage,
+  PendingApprovalState,
   PendingRequestLocator,
   PendingRequestSource,
 } from '@interfaces/pending-request.interface';
@@ -42,7 +44,7 @@ if (!process.env.IS_FIREFOX) {
 
 let evmRequestHandlerMutationQueue: Promise<void> = Promise.resolve();
 
-export type EvmRequestData = {
+export type EvmRequestData = PendingApprovalState & {
   tab?: number;
   request?: EvmRequest;
   request_id?: number;
@@ -102,6 +104,7 @@ export class EvmRequestHandler {
     sender: chrome.runtime.MessageSender,
     msg: KeychainEvmRequestWrapper,
   ) {
+    await PendingRequestLifecycle.ready();
     const source = getPendingRequestSource(
       sender,
       msg.documentIdentity,
@@ -162,6 +165,7 @@ export class EvmRequestHandler {
 
     let admissionResult;
     try {
+      const registered = await PendingRequestLifecycle.resumeForAdmission(source);
       admissionResult = await PendingRequestAdmission.admit(
         {
           chain: 'evm',
@@ -180,13 +184,14 @@ export class EvmRequestHandler {
                 request: msg.request,
                 request_id: msg.request_id,
                 dappInfo: canonicalDappInfo,
+                approvalSessionId: PendingRequestLifecycle.getApprovalSessionId(),
                 arrivalOrder,
                 byteSize: payloadSize.byteSize ?? undefined,
               },
             ],
           );
         },
-        () => PendingRequestLifecycle.isCurrent(source),
+        () => registered && PendingRequestLifecycle.isCurrent(source),
       );
     } catch (error) {
       Logger.warn(
@@ -341,6 +346,17 @@ export class EvmRequestHandler {
     return removedCount;
   }
 
+  async cancelApproval(locator: EvmRequestLocator, shouldSyncDialog = true) {
+    const removed = await this.removeRequests(
+      (request) =>
+        EvmRequestHandler.isRequestLocatorMatch(request, locator) &&
+        request.approvalStage !== 'executing' &&
+        request.approvalStage !== 'applying',
+    );
+    if (removed && shouldSyncDialog) await syncSharedDialogWindow();
+    return removed;
+  }
+
   async removePendingAccountRequestsForOrigin(
     origin: string,
   ): Promise<EvmRequestData[]> {
@@ -384,6 +400,49 @@ export class EvmRequestHandler {
       }
       return removed;
     });
+  }
+
+  static async getStoredRequests(): Promise<EvmRequestData[]> {
+    const params = await LocalStorageUtils.getValueFromLocalStorage(
+      LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
+    );
+    return params?.requestsData ?? [];
+  }
+
+  static async removeApplyingDialogApproval(
+    locator?: EvmRequestLocator,
+  ): Promise<EvmRequestData | undefined> {
+    if (!locator?.lifecycleId || locator.frameId === undefined) return;
+    const [removed] = await EvmRequestHandler.removeStoredRequests(
+      (request) =>
+        request.approvalStage === 'applying' &&
+        EvmRequestHandler.isRequestLocatorMatch(request, locator),
+    );
+    return removed;
+  }
+
+  async transitionApproval(
+    locator: EvmRequestLocator,
+    from: PendingApprovalStage | undefined,
+    to: PendingApprovalStage | undefined,
+  ): Promise<boolean> {
+    let transitioned = false;
+    await EvmRequestHandler.withPersistedRequestsData(this, (requests) =>
+      requests.map((request) => {
+        if (
+          !EvmRequestHandler.isRequestLocatorMatch(request, locator) ||
+          request.approvalStage !== from ||
+          !PendingRequestLifecycle.isCurrent(request.dappInfo?.requestSource)
+        ) {
+          return request;
+        }
+        transitioned = true;
+        return { ...request, approvalStage: to };
+      }),
+    );
+    return transitioned && PendingRequestLifecycle.isCurrent(
+      this.getRequestDataByLocator(locator)?.dappInfo?.requestSource,
+    );
   }
 
   // Local storage methods

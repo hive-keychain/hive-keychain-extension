@@ -5,9 +5,16 @@ import { EvmDappInfo, EvmRequest } from '@interfaces/evm-provider.interface';
 export const evmRequestWithConfirmation = async (
   requestHandler: EvmRequestHandler,
   _tab: number,
-  _request: EvmRequest,
-  _dappInfo: EvmDappInfo,
+  request: EvmRequest,
+  dappInfo: EvmDappInfo,
 ) => {
+  const source = dappInfo.requestSource;
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(
+      { ...source, requestId: request.request_id }, undefined, 'confirm',
+    ))
+  ) return;
   await syncSharedDialogWindow({ evmRequestHandler: requestHandler });
 };
 

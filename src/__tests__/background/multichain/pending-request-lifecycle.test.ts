@@ -10,7 +10,9 @@ import { PendingRequestAdmission } from '@background/multichain/pending-request-
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { getPendingRequestSource } from '@background/multichain/pending-request.interface';
 import { KeychainRequestTypes } from '@interfaces/keychain.interface';
+import { ProviderRpcErrorList } from '@interfaces/evm-provider.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
+import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { DOCUMENT_LIFECYCLE_PORT_NAME } from '@reference-data/document-lifecycle.constants';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
@@ -101,6 +103,8 @@ describe('pending request document lifecycle', () => {
     sender: chrome.runtime.MessageSender,
     documentIdentity: string,
     name = DOCUMENT_LIFECYCLE_PORT_NAME,
+    id = 'lifecycle-' + documentIdentity,
+    challenge?: string,
   ) => {
     const onMessage = jest.fn();
     const onDisconnect = jest.fn();
@@ -115,17 +119,31 @@ describe('pending request document lifecycle', () => {
       disconnect: jest.fn(),
     };
     onConnect(port as unknown as chrome.runtime.Port);
-    onMessage.mock.calls[0]?.[0]({ documentIdentity, origin: 'https://forged.app', frameId: 99 });
+    onMessage.mock.calls[0]?.[0]({
+      documentIdentity, lifecycleId: id, challenge,
+      origin: 'https://forged.app', frameId: 99,
+    });
     const disconnect = () => onDisconnect.mock.calls[0]?.[0]();
-    openPorts.push({ disconnect });
+    const depart = () => onMessage.mock.calls[0]?.[0]({ departed: true });
+    openPorts.push({ disconnect: depart });
     return {
       port,
       disconnect,
+      depart,
       lifecycleId: postMessage.mock.calls[0]?.[0].lifecycleId as string | undefined,
     };
   };
 
   beforeAll(() => {
+    jest.mocked(syncSharedDialogWindow).mockResolvedValue(undefined);
+    const approvalSessionId = 'browser-session';
+    Object.defineProperty(chrome.storage, 'session', {
+      configurable: true,
+      value: {
+        get: jest.fn(async (key) => ({ [key]: approvalSessionId })),
+        set: jest.fn(),
+      },
+    });
     jest.mocked(getDialogWindowId).mockResolvedValue(13);
     jest.spyOn(chrome.runtime.onConnect, 'addListener').mockImplementation((listener) => {
       onConnect = listener;
@@ -142,13 +160,44 @@ describe('pending request document lifecycle', () => {
       await startupPaused;
       return storage.get(key);
     });
-    const source = getPendingRequestSource(makeSender(11, 0), 'surviving-document', 'old-worker')!;
-    storage.set(hiveKey, { requestsData: [{ request_id: 1, source }] } as never);
-    storage.set(evmKey, { requestsData: [{
-      request_id: 2,
-      request: { method: EvmRequestMethod.CALL },
-      dappInfo: { requestSource: source },
-    }] } as never);
+    const sender = makeSender(11, 0, 'original');
+    const hive = getPendingRequestSource(sender, 'hive', 'lifecycle-hive')!;
+    const evm = getPendingRequestSource(sender, 'evm', 'lifecycle-evm')!;
+    const missing = getPendingRequestSource(sender, 'missing', 'lifecycle-missing')!;
+    storage.set(hiveKey, { requestsData: [
+      { request_id: 1, source: hive, approvalSessionId, approvalStage: 'confirm', arrivalOrder: 1 },
+      { request_id: 2, source: hive, approvalSessionId, approvalStage: 'unlock', arrivalOrder: 3 },
+      { request_id: 5, source: hive, approvalSessionId, approvalStage: 'executing' },
+      { request_id: 6, source: hive, approvalSessionId, approvalStage: 'applying' },
+      { request_id: 7, source: hive, approvalStage: 'confirm' },
+      { request_id: 8, source: hive, approvalSessionId },
+      { request_id: 9, source: missing, approvalSessionId, approvalStage: 'confirm' },
+    ] } as never);
+    storage.set(evmKey, { requestsData: [
+      { request_id: 3, dappInfo: { requestSource: evm }, approvalSessionId, approvalStage: 'confirm', arrivalOrder: 2 },
+      { request_id: 4, dappInfo: { requestSource: evm }, approvalSessionId: 'previous-session', approvalStage: 'confirm' },
+    ] } as never);
+    jest.mocked(DocumentResponseUtils.send).mockImplementation(async (source, message) => {
+      if (message.command === BackgroundCommand.RECOVER_DOCUMENT_APPROVALS && source) {
+        const { lifecycleId, documentIdentity } = source;
+        const challenge = 'value' in message ? message.value : undefined;
+        // Delivery to a replacement frame and a response from the other bridge
+        // cannot satisfy the original document's registration.
+        const replacement = connect(
+          { ...sender, documentId: 'replacement' }, documentIdentity!,
+          DOCUMENT_LIFECYCLE_PORT_NAME, lifecycleId, challenge,
+        );
+        expect(replacement.lifecycleId).toBeUndefined();
+        const wrongBridge = connect(
+          sender, 'other-bridge', DOCUMENT_LIFECYCLE_PORT_NAME, lifecycleId, challenge,
+        );
+        expect(wrongBridge.lifecycleId).toBeUndefined();
+        if (documentIdentity !== 'missing') {
+          connect(sender, documentIdentity!, DOCUMENT_LIFECYCLE_PORT_NAME, lifecycleId, challenge);
+        }
+      }
+      return true;
+    });
     PendingRequestLifecycle.register();
   });
 
@@ -157,24 +206,31 @@ describe('pending request document lifecycle', () => {
     await waitForCleanup();
     storage.clear();
     jest.clearAllMocks();
+    jest.mocked(DocumentResponseUtils.send).mockResolvedValue(true);
   });
 
-  it('purges a previous worker’s queue without replay and admits the surviving document after startup', async () => {
-    const sender = makeSender(11, 0);
-    const connection = connect(sender, 'surviving-document');
+  it('recovers same-session Hive and EVM approvals and admits new work after recovery', async () => {
+    const sender = makeSender(11, 0, 'original');
+    const connection = connect(sender, 'new-request');
     expect(connection.lifecycleId).toBeTruthy();
-    const admitted = requestEvm(sender, 'surviving-document', connection.lifecycleId, 2);
-    expect(PendingRequestLifecycle.isCurrent(getPendingRequestSource(sender, 'surviving-document', 'old-worker')!)).toBe(false);
+    const admitted = requestEvm(sender, 'new-request', connection.lifecycleId, 10);
     expect(initEvmRequestHandler).not.toHaveBeenCalled();
     releaseStartup();
     await admitted;
 
-    expect(readIds(hiveKey)).toEqual([]);
-    expect(readIds(evmKey)).toEqual([2]);
+    expect(readIds(hiveKey)).toEqual([1, 2]);
+    expect(readIds(evmKey)).toEqual([3, 10]);
+    expect(storage.get(hiveKey)?.requestsData[0]).toMatchObject({
+      arrivalOrder: 1, source: { lifecycleId: 'lifecycle-hive' },
+    });
+    expect(storage.get(evmKey)?.requestsData[0]).toMatchObject({
+      arrivalOrder: 2, dappInfo: { requestSource: { lifecycleId: 'lifecycle-evm' } },
+    });
     expect(initHiveRequestHandler).not.toHaveBeenCalled();
     expect(initEvmRequestHandler).toHaveBeenCalledTimes(1);
-    expect(removeWindow).toHaveBeenCalledWith(13);
-    expect(DocumentResponseUtils.send).toHaveBeenCalledTimes(2);
+    expect(removeWindow).not.toHaveBeenCalled();
+    expect(syncSharedDialogWindow).toHaveBeenCalledWith(undefined, { focus: false });
+    expect(DocumentResponseUtils.send).toHaveBeenCalledTimes(9);
   });
 
   it('validates browser sender metadata and ignores the subscription port', async () => {
@@ -213,7 +269,7 @@ describe('pending request document lifecycle', () => {
       requestHive(otherFrame, 'other', other.lifecycleId, 4),
     ]);
 
-    hive.disconnect();
+    hive.depart();
     await waitForCleanup();
     expect(readIds(hiveKey)).toEqual([4]);
     expect(readIds(evmKey)).toEqual([3]);
@@ -226,7 +282,7 @@ describe('pending request document lifecycle', () => {
     expect(syncSharedDialogWindow).toHaveBeenCalledTimes(2);
   });
 
-  it.each([false, true])('retains a new request when an older port disconnects, same document %s', async (sameDocument) => {
+  it.each([false, true])('keeps approvals scoped to the lifecycle when an obsolete port disconnects, same document %s', async (sameDocument) => {
     const oldSender = makeSender(31, 0, 'old-native');
     const old = connect(oldSender, 'old-isolated');
     await requestEvm(oldSender, 'old-isolated', old.lifecycleId, 1);
@@ -234,8 +290,13 @@ describe('pending request document lifecycle', () => {
     const sender = sameDocument ? oldSender : makeSender(31, 0, 'new-native');
     const documentIdentity = sameDocument ? 'old-isolated' : 'new-isolated';
     const next = connect(sender, documentIdentity);
-    expect(next.lifecycleId).not.toBe(old.lifecycleId);
+    if (sameDocument) {
+      expect(next.lifecycleId).toBe(old.lifecycleId);
+    } else {
+      expect(next.lifecycleId).not.toBe(old.lifecycleId);
+    }
     await requestEvm(sender, documentIdentity, next.lifecycleId, 1);
+    if (!sameDocument) old.depart();
     old.disconnect();
     await waitForCleanup();
     expect(readIds(evmKey)).toEqual([1]);
@@ -243,17 +304,58 @@ describe('pending request document lifecycle', () => {
       dappInfo: { requestSource: { lifecycleId: next.lifecycleId } },
     });
     const handler = await EvmRequestHandler.getFromLocalStorage();
-    expect(handler.getRequestDataByLocator({
+    const original = handler.getRequestDataByLocator({
       ...getPendingRequestSource(oldSender, 'old-isolated', old.lifecycleId)!,
       requestId: 1,
-    })).toBeUndefined();
+    });
+    if (sameDocument) expect(original).toBeDefined();
+    else expect(original).toBeUndefined();
+  });
+
+  it('notifies the originating documents when lifecycle reconnection fails', async () => {
+    const sender = makeSender(35, 2);
+    const hive = connect(sender, 'hive');
+    const evm = connect(sender, 'evm');
+    const hiveSource = getPendingRequestSource(sender, 'hive', hive.lifecycleId);
+    const evmSource = getPendingRequestSource(sender, 'evm', evm.lifecycleId);
+    await requestHive(sender, 'hive', hive.lifecycleId, 8);
+    await requestEvm(sender, 'evm', evm.lifecycleId, 9);
+    jest.mocked(DocumentResponseUtils.send).mockImplementation(async (_source, message) => {
+      if (message.command === BackgroundCommand.RECOVER_DOCUMENT_APPROVALS) {
+        throw new Error('Connection unavailable');
+      }
+      return true;
+    });
+
+    hive.disconnect();
+    evm.disconnect();
+    await waitForCleanup();
+
+    expect(readIds(hiveKey)).toEqual([]);
+    expect(readIds(evmKey)).toEqual([]);
+    expect(DocumentResponseUtils.send).toHaveBeenCalledTimes(4);
+    expect(DocumentResponseUtils.send).toHaveBeenCalledWith(hiveSource, {
+      command: DialogCommand.ANSWER_REQUEST,
+      msg: {
+        success: false,
+        error: 'ignored',
+        result: null,
+        message: 'Request cancelled.',
+        request_id: 8,
+      },
+    });
+    expect(DocumentResponseUtils.send).toHaveBeenCalledWith(evmSource, {
+      command: BackgroundCommand.SEND_EVM_ERROR,
+      value: { requestId: 9, error: ProviderRpcErrorList.disconnected },
+    });
+    expect(syncSharedDialogWindow).toHaveBeenCalledTimes(2);
   });
 
   it('cancels admission when a port disconnects before the queue reaches it', async () => {
     const sender = makeSender(41, 0);
     const connection = connect(sender, 'hive');
     const admission = requestHive(sender, 'hive', connection.lifecycleId, 1);
-    connection.disconnect();
+    connection.depart();
     await admission;
     await waitForCleanup();
     expect(readIds(hiveKey)).toEqual([]);
@@ -275,8 +377,8 @@ describe('pending request document lifecycle', () => {
     });
     const admission = requestHive(sender, 'restored', old.lifecycleId, 1);
     await writing;
-    old.disconnect();
-    const restored = connect(sender, 'restored');
+    old.depart();
+    const restored = connect(sender, 'restored', DOCUMENT_LIFECYCLE_PORT_NAME, 'new-lifecycle');
     const newAdmission = requestHive(sender, 'restored', restored.lifecycleId, 1);
     finishWrite();
     await Promise.all([admission, newAdmission]);
@@ -286,5 +388,56 @@ describe('pending request document lifecycle', () => {
     expect(storage.get(hiveKey)?.requestsData[0]).toMatchObject({
       source: { lifecycleId: restored.lifecycleId },
     });
+  });
+
+  it.each(['hive', 'evm'] as const)('durably consumes a %s approval only once', async (chain) => {
+    const sender = makeSender(61, 0);
+    const connection = connect(sender, chain);
+    const locator = {
+      ...getPendingRequestSource(sender, chain, connection.lifecycleId)!,
+      requestId: 1,
+    };
+    const Handler = chain === 'hive' ? HiveRequestsHandler : EvmRequestHandler;
+    await (chain === 'hive' ? requestHive : requestEvm)(sender, chain, connection.lifecycleId, 1);
+    const first = new Handler();
+    const other = new Handler();
+    await expect(first.transitionApproval(locator, undefined, 'confirm')).resolves.toBe(true);
+    await expect(Promise.all([
+      first.transitionApproval(locator, 'confirm', 'executing'),
+      other.transitionApproval(locator, 'confirm', 'executing'),
+    ])).resolves.toEqual([true, false]);
+    await expect(other.cancelApproval(locator, false)).resolves.toBe(0);
+    expect((await Handler.getStoredRequests())[0]).toMatchObject({ approvalStage: 'executing' });
+  });
+
+  it('does not let an approval resurrect a previously cancelled request', async () => {
+    const sender = makeSender(62, 0);
+    const connection = connect(sender, 'hive');
+    const locator = {
+      ...getPendingRequestSource(sender, 'hive', connection.lifecycleId)!,
+      requestId: 1,
+    };
+    await requestHive(sender, 'hive', connection.lifecycleId, 1);
+    const stale = new HiveRequestsHandler();
+    await stale.transitionApproval(locator, undefined, 'confirm');
+    await new HiveRequestsHandler().cancelApproval(locator, false);
+    await expect(stale.transitionApproval(locator, 'confirm', 'executing')).resolves.toBe(false);
+    expect(readIds(hiveKey)).toEqual([]);
+  });
+
+  it('re-establishes transport for a new request when no approval was recovered', async () => {
+    const sender = makeSender(63, 0, 'surviving-document');
+    const lifecycleId = 'retained-lifecycle';
+    jest.mocked(DocumentResponseUtils.send).mockImplementation(async (source, message) => {
+      if (message.command === BackgroundCommand.RECOVER_DOCUMENT_APPROVALS) {
+        expect(source?.lifecycleId).toBe(lifecycleId);
+        expect(readIds(hiveKey)).toEqual([]);
+        connect(sender, 'hive', DOCUMENT_LIFECYCLE_PORT_NAME, lifecycleId, 'value' in message ? message.value : undefined);
+      }
+      return true;
+    });
+    await requestHive(sender, 'hive', lifecycleId, 1);
+    expect(readIds(hiveKey)).toEqual([1]);
+    expect(initHiveRequestHandler).toHaveBeenCalledTimes(1);
   });
 });

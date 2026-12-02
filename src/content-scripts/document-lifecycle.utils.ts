@@ -1,4 +1,6 @@
+import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { DOCUMENT_LIFECYCLE_PORT_NAME } from '@reference-data/document-lifecycle.constants';
+import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
 
 const REGISTRATION_TIMEOUT_MS = 5_000;
 
@@ -10,11 +12,14 @@ type DocumentConnection = {
 
 export const createDocumentLifecycle = (documentIdentity: string) => {
   let connection: DocumentConnection | undefined;
+  let lifecycleId: string | undefined;
   let hasDeparted = false;
 
-  const getConnection = () => {
+  const getConnection = (challenge?: string) => {
     if (hasDeparted) return undefined;
     if (connection) return connection;
+    lifecycleId ??= DocumentIdentityUtils.createContext().getDocumentIdentity();
+    const connectingLifecycle = lifecycleId;
 
     try {
       const port = chrome.runtime.connect({ name: DOCUMENT_LIFECYCLE_PORT_NAME });
@@ -37,14 +42,14 @@ export const createDocumentLifecycle = (documentIdentity: string) => {
           close();
         });
         port.onMessage.addListener((message: { lifecycleId?: unknown }) => {
-          if (typeof message?.lifecycleId === 'string' && message.lifecycleId) {
-            finish(message.lifecycleId);
+          if (message?.lifecycleId === connectingLifecycle) {
+            finish(connectingLifecycle);
           }
         });
       });
       connection = { port, registration, close };
       try {
-        port.postMessage({ documentIdentity });
+        port.postMessage({ documentIdentity, lifecycleId: connectingLifecycle, challenge });
       } catch {
         close();
         port.disconnect();
@@ -55,13 +60,39 @@ export const createDocumentLifecycle = (documentIdentity: string) => {
     }
   };
 
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (
+      sender?.id !== chrome.runtime.id ||
+      message?.command !== BackgroundCommand.RECOVER_DOCUMENT_APPROVALS ||
+      message.documentIdentity !== documentIdentity ||
+      !lifecycleId ||
+      message.lifecycleId !== lifecycleId ||
+      typeof message.value !== 'string' ||
+      !message.value
+    ) {
+      return;
+    }
+    // Chromium can deliver the recovery message before reporting that the
+    // old worker's port disconnected. Prove liveness on a fresh transport.
+    const old = connection;
+    connection = undefined;
+    getConnection(message.value);
+    old?.close();
+    old?.port.disconnect();
+  });
+
   // Invoke the sender synchronously after the final check so pagehide cannot
   // invalidate the connection between the check and the outgoing request.
   const sendWithConnection = async (send: (lifecycleId: string) => void) => {
-    const current = getConnection();
-    const lifecycleId = await current?.registration;
-    if (!lifecycleId || current !== connection || hasDeparted) return false;
-    send(lifecycleId);
+    let current = getConnection();
+    const requestedLifecycle = lifecycleId;
+    let acknowledged = await current?.registration;
+    if (current !== connection && requestedLifecycle === lifecycleId) {
+      current = connection;
+      acknowledged = await current?.registration;
+    }
+    if (!acknowledged || current !== connection || hasDeparted) return false;
+    send(acknowledged);
     return true;
   };
 
@@ -69,6 +100,12 @@ export const createDocumentLifecycle = (documentIdentity: string) => {
     if (!event.isTrusted) return;
     hasDeparted = true;
     const current = connection;
+    lifecycleId = undefined;
+    try {
+      current?.port.postMessage({ departed: true });
+    } catch {
+      // A disconnected transport already needs to prove liveness again.
+    }
     current?.close();
     current?.port.disconnect();
   });

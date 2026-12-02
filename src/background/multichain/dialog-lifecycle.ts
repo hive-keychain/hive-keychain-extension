@@ -1,6 +1,7 @@
 import { onRemoveEvm } from '@background/evm/evm-dialog-lifecycle';
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import { onRemoveHive } from '@background/hive/hive-dialog-lifecycle';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { HiveRequestsHandler } from '@background/hive/requests/hive-request-handler';
 import { waitUntilDialogIsReady } from '@background/utils/window.utils';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
@@ -12,8 +13,9 @@ import VaultUtils from 'src/utils/vault.utils';
 
 const DIALOG_WIDTH = 435;
 const DIALOG_READY_RETRY_MS = 25;
+const DIALOG_READY_TIMEOUT_MS = 5_000;
 let dialogWindowActions: Promise<void> = Promise.resolve();
-let readyDialogWindowId: number | undefined;
+let dialogReadiness: { windowId: number; attempt: number } | undefined;
 
 const enqueueDialogWindowAction = (action: () => Promise<void>) => {
   const result = dialogWindowActions.then(action);
@@ -26,15 +28,12 @@ const getCurrentWindow = () =>
     chrome.windows.getCurrent((window) => resolve(window));
   });
 
-const waitForDialogReady = (windowId: number, callback: () => void) => {
-  readyDialogWindowId = windowId;
-  void waitUntilDialogIsReady(
-    DIALOG_READY_RETRY_MS,
-    DialogCommand.READY,
-    callback,
-    () => readyDialogWindowId === windowId,
-  );
-};
+const dialogWindowExists = (windowId: number) =>
+  new Promise<boolean>((resolve) => {
+    chrome.windows.get(windowId, (window) => {
+      resolve(!chrome.runtime.lastError && window?.id === windowId);
+    });
+  });
 
 const saveDialogWindowId = async (windowId?: number) => {
   if (windowId === undefined) {
@@ -60,6 +59,54 @@ const readDialogWindowId = () =>
   LocalStorageUtils.getValueFromLocalStorage(
     LocalStorageKeyEnum.DIALOG_WINDOW_ID,
   );
+
+const cancelClosedDialog = async (windowId: number) => {
+  if (dialogReadiness?.windowId === windowId) dialogReadiness = undefined;
+  if ((await readDialogWindowId()) !== windowId) return;
+  await Promise.all([onRemoveEvm(windowId), onRemoveHive(windowId)]);
+  await clearDialogWindowId();
+};
+
+const closeDialogWindow = (windowId: number) =>
+  new Promise<void>((resolve) => {
+    chrome.windows.remove(windowId, () => {
+      void chrome.runtime.lastError;
+      resolve();
+    });
+  });
+
+const waitForDialogReady = (
+  windowId: number,
+  callback: () => void,
+  focus: boolean,
+) => {
+  if (dialogReadiness?.windowId !== windowId) {
+    dialogReadiness = { windowId, attempt: 0 };
+  }
+  const readiness = dialogReadiness;
+  const attempt = ++readiness.attempt;
+  void waitUntilDialogIsReady(
+    DIALOG_READY_RETRY_MS,
+    DialogCommand.READY,
+    callback,
+    () => dialogReadiness === readiness,
+    !focus,
+    DIALOG_READY_TIMEOUT_MS,
+  )
+    .then(async (ready) => {
+      if (ready || dialogReadiness !== readiness) return;
+      await enqueueDialogWindowAction(async () => {
+        if (dialogReadiness !== readiness || readiness.attempt !== attempt) {
+          return;
+        }
+        await cancelClosedDialog(windowId);
+        await closeDialogWindow(windowId);
+      });
+    })
+    .catch((error) =>
+      Logger.error('Unable to prepare the approval dialog', error),
+    );
+};
 
 export const getDialogWindowId = async () => {
   await dialogWindowActions;
@@ -111,20 +158,24 @@ export const createOrUpdateDialog = (
     const windowId = await readDialogWindowId();
 
     if (windowId) {
+      if (!focus && !(await dialogWindowExists(windowId))) {
+        await cancelClosedDialog(windowId);
+        return;
+      }
       try {
         if (focus) {
           await updateExistingDialog(windowId, height, true);
         }
         requestHandler?.setWindowId(windowId);
         await saveDialogWindowId(windowId);
-        waitForDialogReady(windowId, callback);
+        waitForDialogReady(windowId, callback, focus);
         return;
       } catch (error) {
         Logger.error('error in update window', error);
       }
     }
 
-    await createDialog(callback, requestHandler, popupHtml, height);
+    await createDialog(callback, requestHandler, popupHtml, height, focus);
   });
 
 const createDialog = async (
@@ -132,6 +183,7 @@ const createDialog = async (
   requestHandler?: HiveRequestsHandler | EvmRequestHandler,
   popupHtml = 'dialog.html',
   height = 600,
+  focus = true,
 ) => {
   const currentWindow = await getCurrentWindow();
 
@@ -171,33 +223,23 @@ const createDialog = async (
   });
   requestHandler?.setWindowId(windowId);
   await saveDialogWindowId(windowId);
-  waitForDialogReady(windowId, callback);
+  waitForDialogReady(windowId, callback, focus);
 };
 
 /* istanbul ignore next */
 export const removeWindow = (windowId: number) =>
   enqueueDialogWindowAction(async () => {
-    if (readyDialogWindowId === windowId) readyDialogWindowId = undefined;
+    if (dialogReadiness?.windowId === windowId) dialogReadiness = undefined;
     if ((await readDialogWindowId()) === windowId) {
       await clearDialogWindowId();
     }
-    await new Promise<void>((resolve) => {
-      chrome.windows.remove(windowId, () => {
-        void chrome.runtime.lastError;
-        resolve();
-      });
-    });
+    await closeDialogWindow(windowId);
   });
 
 chrome.windows.onRemoved.addListener(async (id: number) => {
-  if (readyDialogWindowId === id) readyDialogWindowId = undefined;
-  const dialogWindowId = await getDialogWindowId();
-  if (dialogWindowId && id === dialogWindowId) {
-    await Promise.all([onRemoveEvm(id), onRemoveHive(id)]);
-    await enqueueDialogWindowAction(async () => {
-      if ((await readDialogWindowId()) === id) await clearDialogWindowId();
-    });
-  }
+  if (dialogReadiness?.windowId === id) dialogReadiness = undefined;
+  await PendingRequestLifecycle.ready().catch(() => undefined);
+  await enqueueDialogWindowAction(() => cancelClosedDialog(id));
 
   chrome.windows.getAll((windows) => {
     if (windows.length === 0) {

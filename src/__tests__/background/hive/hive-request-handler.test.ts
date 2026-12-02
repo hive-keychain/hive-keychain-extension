@@ -31,7 +31,12 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
 }));
 
 jest.mock('@background/multichain/pending-request-lifecycle', () => ({
-  PendingRequestLifecycle: { isCurrent: jest.fn(() => true) },
+  PendingRequestLifecycle: {
+    isCurrent: jest.fn(() => true),
+    resumeForAdmission: jest.fn(async () => true),
+    ready: jest.fn(async () => {}),
+    getApprovalSessionId: jest.fn(),
+  },
 }));
 
 jest.mock('@popup/hive/utils/account.utils', () => ({

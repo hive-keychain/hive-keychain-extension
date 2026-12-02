@@ -98,6 +98,10 @@ const createAnonymousKeylessOpPopup = async (
       !keylessAuthData,
       locator,
     );
+    if (
+      source.lifecycleId &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'keyless'))
+    ) return;
   }
   if (source.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   const callback = async () => {
@@ -144,6 +148,10 @@ const createRegisterKeylessKeychainPopup = async (
   if (locator) {
     await requestHandler.setIsKeyless(true, locator);
     await requestHandler.setIsWaitingForConfirmation(true, locator);
+    if (
+      source.lifecycleId &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'keyless'))
+    ) return;
   }
   if (source.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   const callback = async () => {

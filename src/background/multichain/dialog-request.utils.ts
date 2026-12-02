@@ -8,6 +8,8 @@ import {
   EvmRequestHandler,
 } from '@background/evm/requests/evm-request-handler';
 import { EvmRequestAccountUtils } from '@background/evm/requests/evm-request-account.utils';
+import MkModule from '@background/hive/modules/mk.module';
+import { getUnlockDialogMessage } from '@background/hive/requests/logic/unlockWallet.logic';
 import {
   HiveRequestData,
   HiveRequestsHandler,
@@ -69,6 +71,13 @@ export type CurrentDialogItem = {
     | SendConfirmHiveMessage
     | SendConfirmEvmMessage
     | RequestAddCustomEvmChainDialogMessage
+    | ReturnType<typeof getUnlockDialogMessage>
+    | {
+        command: DialogCommand.REQUEST_ADD_EVM_CHAIN;
+        tab: number;
+        msg: { chain: EvmChain; request: NonNullable<EvmRequestData['request']>;
+          dappInfo: NonNullable<EvmRequestData['dappInfo']> };
+      }
     | null;
   height: number;
   visibleRequests: VisibleDialogRequest[];
@@ -118,6 +127,12 @@ export const isHiveDialogVisibleRequest = async (
   const request = requestData.request;
   if (!request || !getHiveRequestOrigin(requestData)) return false;
 
+  if (requestData.source?.lifecycleId) {
+    return requestData.approvalStage === 'unlock' ||
+      requestData.approvalStage === 'register' ||
+      requestData.approvalStage === 'keyless' ||
+      requestData.approvalStage === 'confirm';
+  }
   if (requestData.isKeyless) return true;
 
   if (request.type === KeychainRequestTypes.addAccount) return true;
@@ -158,6 +173,13 @@ export const isEvmDialogVisibleRequest = async (
 ) => {
   const request = requestData.request;
   if (!request) return false;
+
+  if (
+    requestData.dappInfo?.requestSource?.lifecycleId &&
+    requestData.approvalStage !== 'unlock' &&
+    requestData.approvalStage !== 'confirm' &&
+    requestData.approvalStage !== 'add-chain'
+  ) return false;
 
   if (EvmUnrestrictedMethods.includes(request.method)) return false;
 
@@ -260,6 +282,7 @@ export const willCloseDialogWindowAfterRemovingRequest = async (
   origin?: string,
 ): Promise<boolean> => {
   const visible = await getVisibleDialogRequests(handlers);
+  if (!visible.length) return true;
   if (visible.length !== 1) return false;
   const only = visible[0];
   return (
@@ -464,6 +487,7 @@ const buildHiveConfirmationMessage = (
     return null;
 
   if (requestData.isKeyless) return null;
+  if (requestData.source?.lifecycleId && requestData.approvalStage !== 'confirm') return null;
 
   if (request.type === KeychainRequestTypes.addAccount) {
     if (!requestData.accounts || !requestData.rpc) return null;
@@ -512,6 +536,7 @@ const buildHiveConfirmationMessage = (
   if (!key) return null;
 
   if (
+    requestData.approvalStage === 'confirm' ||
     !isWhitelisted(
       requestData.preferences,
       { ...request, key: request.key ?? typeWif },
@@ -545,6 +570,12 @@ const buildEvmConfirmationMessage = async (
 > => {
   const request = requestData.request;
   if (!request || requestData.tab == null || !requestData.dappInfo) return null;
+
+  if (
+    requestData.dappInfo.requestSource?.lifecycleId &&
+    requestData.approvalStage !== 'confirm' &&
+    requestData.approvalStage !== 'add-chain'
+  ) return null;
 
   if (
     requestData.dialogCommand === DialogCommand.REQUEST_ADD_CUSTOM_EVM_CHAIN
@@ -669,6 +700,47 @@ export const getCurrentDialogItem = async (
     };
   }
 
+  const { data, tab } = currentRequest;
+  const buildUnlockMessage = () => {
+    if (currentRequest.chain === 'hive') {
+      const { request, domain, source } = currentRequest.data;
+      if (request && domain) {
+        return getUnlockDialogMessage(tab, request, domain, DialogCommand.UNLOCK, source);
+      }
+    } else {
+      const { request, dappInfo } = currentRequest.data;
+      if (request && dappInfo) {
+        return getUnlockDialogMessage(tab, request, dappInfo, DialogCommand.UNLOCK_EVM);
+      }
+    }
+    return null;
+  };
+  if (data.approvalStage === 'unlock') {
+    return {
+      message: buildUnlockMessage(),
+      height: DEFAULT_DIALOG_HEIGHT,
+      visibleRequests,
+    };
+  }
+  if (
+    currentRequest.chain === 'evm' &&
+    currentRequest.data.approvalStage === 'add-chain' &&
+    currentRequest.data.dialogCommand === DialogCommand.REQUEST_ADD_EVM_CHAIN
+  ) {
+    const { dialogData, request, dappInfo } = currentRequest.data;
+    const chainId = dialogData?.requestedChainId;
+    const chain = typeof chainId === 'string'
+      ? await ChainUtils.getChainFromDefaultChains<EvmChain>(chainId)
+      : undefined;
+    return {
+      message: chain && request && dappInfo
+        ? { command: DialogCommand.REQUEST_ADD_EVM_CHAIN, tab, msg: { chain, request, dappInfo } }
+        : null,
+      height: DEFAULT_DIALOG_HEIGHT,
+      visibleRequests,
+    };
+  }
+
   if (currentRequest.chain === 'hive') {
     const currentMessage = buildHiveConfirmationMessage(
       currentRequest.data,
@@ -677,7 +749,9 @@ export const getCurrentDialogItem = async (
     );
     if (!currentMessage) {
       return {
-        message: null,
+        message: data.approvalStage === 'confirm' && !(await MkModule.getMk())
+          ? buildUnlockMessage()
+          : null,
         height: DEFAULT_DIALOG_HEIGHT,
         visibleRequests,
       };
@@ -704,7 +778,9 @@ export const getCurrentDialogItem = async (
   );
   if (!currentMessage) {
     return {
-      message: null,
+      message: data.approvalStage === 'confirm' && !(await MkModule.getMk())
+        ? buildUnlockMessage()
+        : null,
       height: DEFAULT_DIALOG_HEIGHT,
       visibleRequests,
     };

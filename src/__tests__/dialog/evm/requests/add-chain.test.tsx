@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { AddChain } from '@dialog/evm/requests/add-chain/add-chain';
+import {
+  claimEvmDialogApproval,
+  reportFailedEvmDialogApproval,
+} from '@dialog/evm/requests/claim-dialog-approval';
 import { EvmTransactionType } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
 import { ChainListOrgUtils } from '@popup/evm/utils/chain-list-org.utils';
@@ -105,6 +109,11 @@ jest.mock('src/utils/communication.utils', () => ({
   CommunicationUtils: {
     runtimeSendMessage: jest.fn(),
   },
+}));
+
+jest.mock('@dialog/evm/requests/claim-dialog-approval', () => ({
+  claimEvmDialogApproval: jest.fn(async () => true),
+  reportFailedEvmDialogApproval: jest.fn(async () => {}),
 }));
 
 const chain = {
@@ -278,7 +287,52 @@ describe('AddChain', () => {
     expect(EvmRpcUtils.addCustomRpcsFromList).not.toHaveBeenCalled();
     expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
+    expect(reportFailedEvmDialogApproval).not.toHaveBeenCalled();
   });
+
+  it.each(['installed', 'default', 'custom'])(
+    'reports an RPC save failure after claiming approval for a chain of type %s',
+    async (chainKind) => {
+      jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue(
+        chainKind === 'installed' ? [chain] : [],
+      );
+      if (chainKind === 'default') {
+        jest.mocked(ChainUtils.getChainFromDefaultChains).mockResolvedValue(chain);
+      }
+      jest.mocked(EvmRpcUtils.addCustomRpcsFromList).mockRejectedValueOnce(
+        new Error('RPC storage unavailable'),
+      );
+      const source = {
+        tab: data.tab,
+        frameId: 0,
+        origin: data.dappInfo.origin,
+        documentIdentity: 'isolated-document',
+        lifecycleId: 'lifecycle',
+      };
+      render(<AddChain request={request} data={{
+        ...data,
+        dappInfo: { ...data.dappInfo, requestSource: source },
+      }} afterCancel={jest.fn()} />);
+
+      fireEvent.click(await screen.findByTestId(
+        chainKind === 'custom' ? 'custom-evm-chain-submit' : 'dialog-confirm',
+      ));
+
+      await waitFor(() => {
+        expect(reportFailedEvmDialogApproval).toHaveBeenCalledWith(source, request.request_id);
+      });
+      expect(claimEvmDialogApproval).toHaveBeenCalledTimes(1);
+      expect(EvmRpcUtils.addCustomRpcsFromList).toHaveBeenCalledTimes(1);
+      if (chainKind === 'default') {
+        expect(ChainUtils.addChainToSetupChains).toHaveBeenCalledTimes(1);
+      }
+      if (chainKind === 'custom') {
+        expect(ChainUtils.addCustomChain).toHaveBeenCalledTimes(1);
+      }
+      expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
+      expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
+    },
+  );
 
   it('preloads Chainlist metadata into the custom chain form for a new Chainlist-backed chain', async () => {
     jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue([]);

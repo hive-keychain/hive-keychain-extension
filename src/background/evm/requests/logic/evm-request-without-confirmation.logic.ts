@@ -5,7 +5,6 @@ import {
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import MkModule from '@background/hive/modules/mk.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
-import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   EvmDappInfo,
   EvmRequest,
@@ -38,7 +37,12 @@ export const evmRequestWithoutConfirmation = async (
   dappInfo: EvmDappInfo,
 ) => {
   const source = dappInfo.requestSource;
-  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(
+      { ...source, requestId: request.request_id }, undefined, 'executing',
+    ))
+  ) return;
   let message: BackgroundMessage = {
     command: BackgroundCommand.SEND_EVM_RESPONSE,
     value: {

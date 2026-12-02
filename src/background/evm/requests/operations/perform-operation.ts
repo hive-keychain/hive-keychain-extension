@@ -66,8 +66,10 @@ const isLegacyCustomChainTransaction = (
 
 const handleRecoverableCustomGasPriceError = async (
   error: unknown,
+  requestHandler: EvmRequestHandler,
   request: EvmRequest,
   tab: number,
+  locator: EvmRequestLocator,
   source?: PendingRequestSource,
 ) => {
   const chainId = resolveRequestChainId(request);
@@ -90,6 +92,13 @@ const handleRecoverableCustomGasPriceError = async (
         minimumGasPriceInGwei,
       )
     : undefined;
+
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(locator, 'executing', 'confirm'))
+  ) {
+    return false;
+  }
 
   CommunicationUtils.runtimeSendMessage({
     command: DialogCommand.UPDATE_EVM_GAS_FEES,
@@ -264,8 +273,10 @@ export const performEvmOperation = async (
     if (
       await handleRecoverableCustomGasPriceError(
         error,
+        requestHandler,
         request,
         tab,
+        locator,
         source,
       )
     ) {

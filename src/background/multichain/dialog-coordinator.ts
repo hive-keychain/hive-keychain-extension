@@ -12,6 +12,7 @@ import {
   RequestHandlers,
 } from '@background/multichain/dialog-request.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
@@ -51,6 +52,7 @@ export const getNextDialogRequestOrder = async () => {
 
 const updateSharedDialogWindow = async (
   overrides?: Partial<RequestHandlers>,
+  options?: { focus?: boolean },
 ) => {
   const handlers = overrides
     ? {
@@ -74,17 +76,24 @@ const updateSharedDialogWindow = async (
 
   if (!message) return;
 
+  const confirmMessage =
+    message.command === DialogCommand.SEND_DIALOG_CONFIRM ||
+    message.command === DialogCommand.SEND_DIALOG_CONFIRM_EVM ||
+    message.command === DialogCommand.REQUEST_ADD_CUSTOM_EVM_CHAIN
+      ? message
+      : null;
   const windowId = await getDialogWindowId();
-  const confirmMessage = message as ConfirmDialogMessage;
 
   if (
     windowId &&
+    options?.focus !== false &&
+    confirmMessage &&
     isEquivalentDialogDispatch(lastDispatchedDialogMessage, confirmMessage)
   ) {
     return;
   }
 
-  const queueGrowthOnly = isQueueGrowthOnlyDispatch(
+  const queueGrowthOnly = !!confirmMessage && isQueueGrowthOnlyDispatch(
     lastDispatchedDialogMessage,
     confirmMessage,
   );
@@ -93,18 +102,22 @@ const updateSharedDialogWindow = async (
   await createOrUpdateDialog(
     () => {
       if (dispatchVersion !== dialogDispatchVersion) return;
-      CommunicationUtils.runtimeSendMessage(message);
+      const dispatch = options?.focus === false ? { ...message, restored: true } : message;
+      CommunicationUtils.runtimeSendMessage(dispatch);
       lastDispatchedDialogMessage = confirmMessage;
     },
     undefined,
     'dialog.html',
     height,
-    { focus: !queueGrowthOnly },
+    { focus: options?.focus ?? !queueGrowthOnly },
   );
 };
 
-export const syncSharedDialogWindow = (overrides?: Partial<RequestHandlers>) => {
-  const sync = dialogSyncQueue.then(() => updateSharedDialogWindow(overrides));
+export const syncSharedDialogWindow = (
+  overrides?: Partial<RequestHandlers>,
+  options?: { focus?: boolean },
+) => {
+  const sync = dialogSyncQueue.then(() => updateSharedDialogWindow(overrides, options));
   dialogSyncQueue = sync.catch(() => undefined);
   return sync;
 };

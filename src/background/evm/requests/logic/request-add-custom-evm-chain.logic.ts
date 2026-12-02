@@ -1,6 +1,5 @@
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import { createOrUpdateDialog } from '@background/multichain/dialog-lifecycle';
-import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { EvmDappInfo, EvmRequest } from '@interfaces/evm-provider.interface';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
@@ -28,7 +27,12 @@ export const requestAddCustomEvmChain = async (
     },
   );
   const source = dappInfo.requestSource;
-  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(
+      { ...source, requestId: request.request_id }, undefined, 'add-chain',
+    ))
+  ) return;
 
   /* istanbul ignore next */
   createOrUpdateDialog(async () => {

@@ -61,6 +61,7 @@ export type SendConfirmHiveMessage = {
   hiveEngineConfig?: HiveEngineConfig;
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: (SendConfirmHiveMessage | SendConfirmEvmMessage)[];
 };
 
@@ -72,6 +73,7 @@ export type SendConfirmEvmMessage = {
   accounts: EvmAccountPublic[];
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: (SendConfirmHiveMessage | SendConfirmEvmMessage)[];
 };
 
@@ -100,6 +102,7 @@ export type UnlockDialogMessage = {
   msg: any;
   tab: number;
   dappInfo: string;
+  requestSource?: PendingRequestSource;
 };
 
 export type RegisterDialogMessage = {
@@ -124,6 +127,7 @@ export type ReturnLedgerSignatureMessage = {
 
 export type DialogReadyMessage = {
   command: DialogCommand.READY;
+  preserveFocus?: boolean;
 };
 
 export type DialogMessage =

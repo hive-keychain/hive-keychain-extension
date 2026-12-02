@@ -20,6 +20,10 @@ export const onRemoveEvm = async (winId: number) => {
       requestData.request &&
       (await isEvmDialogVisibleRequest(requestData))
     ) {
+      const locator = requestHandler.getRequestLocator(requestData);
+      if (!locator || !(await requestHandler.cancelApproval(locator, false))) {
+        continue;
+      }
       DocumentResponseUtils.send(
         requestData.dappInfo?.requestSource,
         {
@@ -30,21 +34,6 @@ export const onRemoveEvm = async (winId: number) => {
           },
         },
       );
-      if (requestData.dappInfo?.origin) {
-        await requestHandler.removeRequestByLocator(
-          {
-            requestId: requestData.request.request_id,
-            tab: requestData.tab,
-            origin: requestData.dappInfo.origin,
-            frameId: requestData.dappInfo?.requestSource?.frameId,
-            documentId: requestData.dappInfo?.requestSource?.documentId,
-            documentIdentity:
-              requestData.dappInfo?.requestSource?.documentIdentity,
-            lifecycleId: requestData.dappInfo?.requestSource?.lifecycleId,
-          },
-          false,
-        );
-      }
     }
   }
 };

@@ -13,7 +13,7 @@ import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-export const transferRequest = (
+export const transferRequest = async (
   requestHandler: HiveRequestsHandler,
   tab: number,
   request: RequestTransfer,
@@ -88,6 +88,12 @@ export const transferRequest = (
       );
     }, requestHandler);
   } else {
+    if (
+      source?.lifecycleId &&
+      !(await requestHandler.transitionApproval(
+        { ...source, requestId: (request as KeychainRequest).request_id }, undefined, 'confirm',
+      ))
+    ) return;
     const callback = () => {
       CommunicationUtils.runtimeSendMessage({
         command: DialogCommand.SEND_DIALOG_CONFIRM,

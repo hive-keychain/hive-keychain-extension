@@ -1,5 +1,20 @@
 export type PendingRequestChain = 'hive' | 'evm';
 
+export type PendingApprovalStage =
+  | 'unlock'
+  | 'register'
+  | 'confirm'
+  | 'keyless'
+  | 'add-chain'
+  | 'applying'
+  | 'executing';
+
+export interface PendingApprovalState {
+  approvalSessionId?: string;
+  // An absent stage means the request is still being prepared.
+  approvalStage?: PendingApprovalStage;
+}
+
 export type PendingRequestSource = {
   tab: number;
   frameId: number;

@@ -39,7 +39,12 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
 }));
 
 jest.mock('@background/multichain/pending-request-lifecycle', () => ({
-  PendingRequestLifecycle: { isCurrent: jest.fn(() => true) },
+  PendingRequestLifecycle: {
+    isCurrent: jest.fn(() => true),
+    resumeForAdmission: jest.fn(async () => true),
+    ready: jest.fn(async () => {}),
+    getApprovalSessionId: jest.fn(),
+  },
 }));
 
 jest.mock('src/utils/vault.utils', () => ({
@@ -365,6 +370,51 @@ describe('evm-request-handler tests:\n', () => {
         },
       ],
     });
+  });
+
+  it('settles only the applying approval for the exact request locator', async () => {
+    const source = {
+      tab: 7,
+      frameId: 2,
+      documentId: 'document',
+      documentIdentity,
+      lifecycleId: 'lifecycle',
+      origin: 'https://iframe.example',
+    };
+    const locator = { ...source, requestId: 13 };
+    const applying = {
+      request_id: 13,
+      tab: 7,
+      dappInfo: { origin: source.origin, requestSource: source },
+      approvalStage: 'applying',
+    };
+    const otherRequests = [
+      { ...applying, request_id: 14, approvalStage: 'confirm' },
+      { ...applying, request_id: 15, approvalStage: 'executing' },
+      {
+        ...applying,
+        dappInfo: {
+          ...applying.dappInfo,
+          requestSource: { ...source, lifecycleId: 'other-lifecycle' },
+        },
+      },
+    ];
+    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
+      requestsData: [applying, ...otherRequests],
+    };
+
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, frameId: 0,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, requestId: 14,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, requestId: 15,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval(locator)).resolves.toEqual(applying);
+    await expect(EvmRequestHandler.removeApplyingDialogApproval(locator)).resolves.toBeUndefined();
+    expect(await EvmRequestHandler.getStoredRequests()).toEqual(otherRequests);
   });
 
   it('removes pending account requests only for the revoked origin', async () => {

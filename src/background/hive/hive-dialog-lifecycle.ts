@@ -29,6 +29,10 @@ export const onRemoveHive = async (id: number) => {
       ) {
         return;
       }
+      const locator = requestHandler.getRequestLocator(requestData);
+      if (!locator || !(await requestHandler.cancelApproval(locator, false))) {
+        continue;
+      }
       await DocumentResponseUtils.send(
         requestData.source,
         {
@@ -48,16 +52,6 @@ export const onRemoveHive = async (id: number) => {
           },
         },
       );
-      const locator = requestHandler.getRequestLocator(requestData);
-      if (locator) {
-        await requestHandler.removeRequestByLocator(locator, false);
-      } else {
-        await requestHandler.removeRequestById(
-          requestData.request.request_id,
-          requestData.tab,
-          false,
-        );
-      }
     }
   }
 };

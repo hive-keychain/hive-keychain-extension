@@ -21,6 +21,7 @@ import { performEvmOperation } from '@background/evm/requests/operations/perform
 import MkModule from '@background/hive/modules/mk.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
 import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
+import { syncSharedDialogWindow } from '@background/multichain/dialog-coordinator';
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { getPendingRequestSource } from '@background/multichain/pending-request.interface';
 import {
@@ -33,6 +34,7 @@ import {
 import { EvmAccount } from '@popup/evm/interfaces/wallet.interface';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
 import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
+import { EvmAddressesUtils } from '@popup/evm/utils/evm-addresses.utils';
 import { EvmLightNodeRegistrationModule } from '@background/evm/evm-light-node-registration.module';
 import { EvmPendingTransactionsNotifications } from '@popup/evm/utils/evm-pending-transactions-notifications.utils';
 import { EvmRequestsUtils } from '@popup/evm/utils/evm-requests.utils';
@@ -60,6 +62,16 @@ const CONTENT_SCRIPT_COMMANDS: ReadonlySet<BackgroundMessage['command']> =
     BackgroundCommand.SEND_EVM_REQUEST,
     BackgroundCommand.SEND_BACK_CHAIN_FROM_PROVIDER,
   ]);
+const PENDING_APPROVAL_COMMANDS: ReadonlySet<BackgroundMessage['command']> =
+  new Set([
+    BackgroundCommand.SEND_EVM_REQUEST,
+    BackgroundCommand.UNLOCK_FROM_DIALOG,
+    BackgroundCommand.SEND_EVM_RESPONSE_TO_SW,
+    BackgroundCommand.ACCEPT_EVM_TRANSACTION,
+    BackgroundCommand.REJECT_EVM_TRANSACTION,
+    BackgroundCommand.ACCEPT_ADD_EVM_CHAIN,
+    BackgroundCommand.ACCEPT_ADD_CUSTOM_EVM_CHAIN,
+  ]);
 
 const handleEnsNavigationError = (
   details: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails,
@@ -84,7 +96,6 @@ const handleEnsNavigationError = (
     return;
   }
 };
-const executingBatches = new Set<string>();
 
 const initializeServiceWorker = async () => {
   Object.assign(global, { contextType: 'service_worker' });
@@ -178,6 +189,9 @@ const chromeMessageHandler = async (
     return;
   }
 
+  if (PENDING_APPROVAL_COMMANDS.has(backgroundMessage.command)) {
+    await PendingRequestLifecycle.ready();
+  }
   Logger.log(
     'Background message evm service worker',
     backgroundMessage.command,
@@ -257,19 +271,25 @@ const chromeMessageHandler = async (
       const { mk, data, request_id } = backgroundMessage.value;
 
       if (data.command === DialogCommand.UNLOCK_EVM) {
+        const source = data.dappInfo?.requestSource;
+        if (!PendingRequestLifecycle.isCurrent(source)) break;
+        const locator = { ...source, requestId: request_id };
+        const locked = (await EvmRequestHandler.getFromLocalStorage())
+          .getRequestDataByLocator(locator);
+        if (locked?.approvalStage !== 'unlock' && locked?.approvalStage !== 'confirm') break;
         const login = await MkModule.login(mk);
         if (login) {
-          MkModule.saveMk(mk);
+          await MkModule.saveMk(mk);
+          if (locked.approvalStage === 'confirm') {
+            await syncSharedDialogWindow();
+            break;
+          }
           const requestHandler = await EvmRequestHandler.getFromLocalStorage();
-          const source = data.dappInfo?.requestSource;
-          const pending = source && requestHandler.getRequestDataByLocator({
-            ...source,
-            requestId: request_id,
-          });
+          const pending = requestHandler.getRequestDataByLocator(locator);
           if (
             pending?.request &&
             pending.dappInfo &&
-            PendingRequestLifecycle.isCurrent(source)
+            await requestHandler.transitionApproval(locator, 'unlock', undefined)
           ) {
             await initEvmRequestHandler(
               pending.request,
@@ -315,7 +335,13 @@ const chromeMessageHandler = async (
       const requestData = requestHandler?.getRequestDataByLocator(locator);
       if (
         requestData?.tab == null ||
-        !PendingRequestLifecycle.isCurrent(requestData.dappInfo?.requestSource)
+        !requestData.request ||
+        !PendingRequestLifecycle.isCurrent(requestData.dappInfo?.requestSource) ||
+        !(await requestHandler.transitionApproval(
+          locator,
+          requestData.approvalStage === 'applying' ? 'applying' : 'confirm',
+          'executing',
+        ))
       ) {
         break;
       }
@@ -329,6 +355,7 @@ const chromeMessageHandler = async (
           EvmRequestMethod.WALLET_REQUEST_PERMISSIONS,
         ].includes(requestData.request.method)
       ) {
+        await EvmAddressesUtils.saveDomainAddress(requestData.dappInfo.origin);
         const accounts = await setAccountsForOrigin(
           requestData.dappInfo.origin,
           message.providerState.accounts,
@@ -384,24 +411,16 @@ const chromeMessageHandler = async (
         Logger.warn('Cannot perform EVM operation: pending request not found');
         break;
       }
-      const batchExecutionKey = JSON.stringify(locator);
-      if (requestData.request.method === EvmRequestMethod.WALLET_SEND_CALLS) {
-        if (executingBatches.has(batchExecutionKey)) break;
-        executingBatches.add(batchExecutionKey);
-      }
-      try {
-        await performEvmOperation(
-          requestHandler,
-          requestData.request,
-          tab,
-          requestData.dappInfo?.domain ?? domain,
-          origin,
-          extraData,
-          requestData.dappInfo?.requestSource,
-        );
-      } finally {
-        executingBatches.delete(batchExecutionKey);
-      }
+      if (!(await requestHandler.transitionApproval(locator, 'confirm', 'executing'))) break;
+      await performEvmOperation(
+        requestHandler,
+        requestData.request,
+        tab,
+        requestData.dappInfo?.domain ?? domain,
+        origin,
+        extraData,
+        requestData.dappInfo?.requestSource,
+      );
 
       break;
 
@@ -419,7 +438,7 @@ const chromeMessageHandler = async (
           error: ProviderRpcErrorList.userReject as ProviderRpcError,
         },
       } as BackgroundMessage;
-      const removed = await requestHandler.removeRequestByLocator({
+      const removed = await requestHandler.cancelApproval({
         requestId: request.request_id,
         tab,
         origin,
@@ -482,8 +501,11 @@ const chromeMessageHandler = async (
         break;
       }
 
+      const locator = { ...source!, requestId: request.request_id };
+      if (!(await requestHandler.transitionApproval(locator, 'add-chain', 'executing'))) break;
       await ChainUtils.addChainToSetupChains(requestedChain);
       await registerApprovedEvmChain(requestedChain);
+      if (!(await requestHandler.transitionApproval(locator, 'executing', undefined))) break;
 
       await initEvmRequestHandler(
         pending.request,
@@ -514,11 +536,13 @@ const chromeMessageHandler = async (
         break;
       }
 
+      if (!(await requestHandler.transitionApproval(locator, 'add-chain', 'executing'))) break;
       await ChainUtils.addCustomChain(requestedChain);
       if (requestedChain.rpcs.length > 0) {
         await EvmRpcUtils.setActiveRpc(requestedChain.rpcs[0], requestedChain);
       }
       await requestHandler.setRequestDialogByLocator(locator);
+      if (!(await requestHandler.transitionApproval(locator, 'executing', undefined))) break;
       await initEvmRequestHandler(
         pending.request,
         tab,
@@ -538,7 +562,10 @@ const previewEvmDecryptMessage = async (
     throw new Error('No request handler');
   }
   const requestData = requestHandler.getRequestDataByLocator(locator);
-  if (!PendingRequestLifecycle.isCurrent(requestData?.dappInfo?.requestSource)) {
+  if (
+    requestData?.approvalStage !== 'confirm' ||
+    !PendingRequestLifecycle.isCurrent(requestData.dappInfo?.requestSource)
+  ) {
     throw new Error('Pending request not found');
   }
   const request = requestData?.request;
@@ -588,6 +615,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (
     [
       BackgroundCommand.EVM_TRANSACTION_SUBMISSION,
+      BackgroundCommand.CLAIM_EVM_DIALOG_APPROVAL,
+      BackgroundCommand.FAIL_EVM_DIALOG_APPROVAL,
       BackgroundCommand.PREVIEW_EVM_CALLS,
       BackgroundCommand.GET_EVM_CALLS_STATUS,
     ].includes(message?.command)
@@ -603,6 +632,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.command === BackgroundCommand.EVM_TRANSACTION_SUBMISSION) {
         return EvmSubmissionClientUtils.execute(message.value);
       }
+      await PendingRequestLifecycle.ready();
+      if (message.command === BackgroundCommand.FAIL_EVM_DIALOG_APPROVAL) {
+        const record = await EvmRequestHandler.removeApplyingDialogApproval(
+          message.value?.locator,
+        );
+        if (!record) return false;
+        await Promise.all([
+          DocumentResponseUtils.send(record.dappInfo?.requestSource, {
+            command: BackgroundCommand.SEND_EVM_ERROR,
+            value: {
+              requestId: record.request_id,
+              error: ProviderRpcErrorList.interalJSONRPCError,
+            },
+          }),
+          syncSharedDialogWindow(),
+        ]);
+        return true;
+      }
       const handler = await EvmRequestHandler.getFromLocalStorage();
       const record = handler.getRequestDataByLocator(message.value.locator);
       if (
@@ -613,6 +660,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         throw { code: 4100, message: 'Pending request not found' };
       }
       const locator = handler.getRequestLocator(record)!;
+      if (message.command === BackgroundCommand.CLAIM_EVM_DIALOG_APPROVAL) {
+        if (
+          ![EvmRequestMethod.WALLET_ADD_ETH_CHAIN, EvmRequestMethod.WALLET_WATCH_ASSETS, EvmRequestMethod.MM_WATCH_ASSET]
+            .includes(record.request.method)
+        ) {
+          throw { code: 4100, message: 'Unexpected approval type' };
+        }
+        return handler.transitionApproval(locator, 'confirm', 'applying');
+      }
+      if (record.approvalStage !== 'confirm') {
+        throw { code: 4100, message: 'Pending request is no longer awaiting approval' };
+      }
       if (
         message.command === BackgroundCommand.PREVIEW_EVM_CALLS &&
         record.request.method === EvmRequestMethod.WALLET_SEND_CALLS
@@ -684,10 +743,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ success: false, error: 'Missing request locator' });
       return true;
     }
-    void previewEvmDecryptMessage({
-      ...value,
-      requestId: request_id,
-    })
+    void PendingRequestLifecycle.ready()
+      .then(() => previewEvmDecryptMessage({ ...value, requestId: request_id }))
       .then((plaintext) => sendResponse({ success: true, plaintext }))
       .catch((err) =>
         sendResponse({

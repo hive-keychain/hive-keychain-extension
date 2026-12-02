@@ -7,7 +7,7 @@ jest.mock('@background/hive/requests/operations/perform-operation', () => ({
   performHiveOperation: jest.fn(),
 }));
 jest.mock('@background/multichain/pending-request-lifecycle', () => ({
-  PendingRequestLifecycle: { isCurrent: jest.fn() },
+  PendingRequestLifecycle: { isCurrent: jest.fn(), ready: jest.fn(async () => {}) },
 }));
 
 describe('ACCEPT_TRANSACTION stored request', () => {
@@ -87,6 +87,7 @@ describe('ACCEPT_TRANSACTION stored request', () => {
 
   it('signs the stored request when the dialog payload changes memo or amount', async () => {
     const handler = new HiveRequestsHandler();
+    jest.spyOn(handler, 'transitionApproval').mockResolvedValue(true);
     await handler.initFromLocalStorage(
       [
         {
@@ -130,6 +131,9 @@ describe('ACCEPT_TRANSACTION stored request', () => {
       'dialog',
       { metaData: '2fa' },
       source,
+    );
+    expect(handler.transitionApproval).toHaveBeenCalledWith(
+      { ...source, requestId: storedRequest.request_id }, 'confirm', 'executing',
     );
   });
 
