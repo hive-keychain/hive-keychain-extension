@@ -1082,6 +1082,40 @@ describe('PortfolioFlowUtils', () => {
     ).toBe(firstUsdcAsset.assetId);
   });
 
+  it('resolves Hive rows to swap catalog assets by ecosystem and symbol', () => {
+    const swapHiveAsset = createTestCanonicalAsset({
+      assetId: 'swap:hive',
+      ecosystem: 'hive',
+      symbol: 'HIVE',
+      name: 'Hive',
+    });
+
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(
+        {
+          key: 'hive:HIVE',
+          symbol: 'HIVE',
+          network: 'Hive',
+          balance: '5',
+          isHive: true,
+        },
+        [swapHiveAsset],
+      ),
+    ).toBe('swap:hive');
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(
+        {
+          key: 'hive:DEC',
+          symbol: 'DEC',
+          network: 'Hive',
+          balance: '1',
+          isHive: true,
+        },
+        [hiveEngineAsset],
+      ),
+    ).toBe('he-dec');
+  });
+
   it('resolves a selected row key to a canonical asset id for quotes', () => {
     const rows = [
       {

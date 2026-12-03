@@ -8297,7 +8297,7 @@
     "description": "投資組合兌換頁中來源與目標面板之間的按鈕"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "此錢包沒有任何 token。"
+    "message": "此錢包沒有可兌換的餘額。"
   },
   "portfolio_refresh": {
     "message": "重新整理 portfolio 資料"

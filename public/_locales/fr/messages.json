@@ -8397,7 +8397,7 @@
     "message": "Aucun actif ne correspond à vos filtres."
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Ce portefeuille n'a aucun token."
+    "message": "Aucun solde échangeable dans ce portefeuille."
   },
   "portfolio_swap_switch_tokens": {
     "message": "Inverser les tokens",

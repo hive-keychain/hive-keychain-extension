@@ -8297,7 +8297,7 @@
     "description": "Schaltfläche zwischen den Von- und Nach-Bereichen des Portfolio-Swaps"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Diese Wallet hat keinen Token."
+    "message": "Kein tauschbares Guthaben in dieser Wallet."
   },
   "portfolio_refresh": {
     "message": "Portfolio-Daten aktualisieren"

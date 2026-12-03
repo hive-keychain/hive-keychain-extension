@@ -2136,10 +2136,169 @@ describe('Portfolio', () => {
         container.querySelector('#portfolio-from-asset-error'),
       ).not.toBeNull();
       expect(container.textContent).toContain(
-        "This wallet doesn't have any token.",
+        "No swappable balance in this wallet.",
       );
       expect(container.textContent).not.toContain('ETH - Ethereum (0)');
     });
+  });
+
+  it('shows a load error instead of an empty wallet when the swap catalog fails', async () => {
+    window.history.replaceState(null, '', '/#swap');
+    (
+      PortfolioSwapCatalogCacheUtils.ensureSwapCatalogCached as jest.Mock
+    ).mockRejectedValue(new Error('catalog unavailable'));
+    const extendedAccountsSpy = jest
+      .spyOn(AccountUtils, 'getExtendedAccounts')
+      .mockResolvedValue([{ name: 'alice' } as never]);
+    const portfolioSpy = jest
+      .spyOn(PortfolioUtils, 'getPortfolio')
+      .mockResolvedValue({
+        portfolio: [
+          {
+            account: 'alice',
+            balances: [
+              {
+                symbol: 'HIVE',
+                balance: 5,
+                spendableBalance: 5,
+                usdValue: 5,
+              },
+            ],
+            totalHive: 5,
+            totalUSD: 5,
+          },
+        ],
+        orderedTokenList: ['HIVE'],
+        tokens: [],
+      });
+
+    try {
+      const { container } = render(
+        <Portfolio
+          hiveAccounts={[{ name: 'alice' } as never]}
+          evmAccounts={[]}
+          activeAccountType={ChainType.HIVE}
+          activeEvmAccountAddress={undefined}
+          activeHiveAccountName="alice"
+          navigateTo={jest.fn()}
+          navigateToWithParams={jest.fn()}
+          setErrorMessage={jest.fn()}
+          setTitleContainerProperties={jest.fn()}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(
+          container.querySelector('#portfolio-from-asset-error'),
+        ).not.toBeNull();
+        expect(container.textContent).toContain(
+          'Unable to load portfolio data.',
+        );
+      });
+      expect(container.textContent).not.toContain(
+        'No swappable balance in this wallet.',
+      );
+    } finally {
+      extendedAccountsSpy.mockRestore();
+      portfolioSpy.mockRestore();
+    }
+  });
+
+  it('includes liquid HIVE when the swap catalog id differs from the asset list', async () => {
+    window.history.replaceState(null, '', '/#swap');
+    (PortfolioApiUtils.listAssets as jest.Mock).mockResolvedValue({
+      assets: [
+        {
+          assetId: 'canonical:hive',
+          ecosystem: 'hive',
+          symbol: 'HIVE',
+          name: 'Hive',
+          chainId: null,
+          logoUrl: null,
+        },
+      ],
+      chains: {},
+    });
+    (
+      PortfolioSwapCatalogCacheUtils.ensureSwapCatalogCached as jest.Mock
+    ).mockResolvedValue({
+      mode: 'swap',
+      direction: null,
+      sourceAssetId: null,
+      assets: [
+        {
+          assetId: 'swap:hive',
+          ecosystem: 'hive',
+          symbol: 'HIVE',
+          name: 'Hive',
+          chainId: null,
+          address: null,
+          decimals: 3,
+          isNative: true,
+          familyId: 'hive',
+          logoUrl: null,
+          priceUsd: 0,
+          rankScore: 0,
+        },
+      ],
+      chains: {},
+    });
+    const extendedAccountsSpy = jest
+      .spyOn(AccountUtils, 'getExtendedAccounts')
+      .mockResolvedValue([{ name: 'alice' } as never]);
+    const portfolioSpy = jest
+      .spyOn(PortfolioUtils, 'getPortfolio')
+      .mockResolvedValue({
+        portfolio: [
+          {
+            account: 'alice',
+            balances: [
+              {
+                symbol: 'HIVE',
+                balance: 5,
+                spendableBalance: 5,
+                usdValue: 5,
+              },
+            ],
+            totalHive: 5,
+            totalUSD: 5,
+          },
+        ],
+        orderedTokenList: ['HIVE'],
+        tokens: [],
+      });
+
+    try {
+      const { container } = render(
+        <Portfolio
+          hiveAccounts={[{ name: 'alice' } as never]}
+          evmAccounts={[]}
+          activeAccountType={ChainType.HIVE}
+          activeEvmAccountAddress={undefined}
+          activeHiveAccountName="alice"
+          navigateTo={jest.fn()}
+          navigateToWithParams={jest.fn()}
+          setErrorMessage={jest.fn()}
+          setTitleContainerProperties={jest.fn()}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(
+          container.querySelector('#portfolio-from-asset')?.textContent,
+        ).toContain('HIVE');
+      });
+      expect(container.textContent).not.toContain(
+        'No swappable balance in this wallet.',
+      );
+    } finally {
+      extendedAccountsSpy.mockRestore();
+      portfolioSpy.mockRestore();
+      (PortfolioApiUtils.listAssets as jest.Mock).mockResolvedValue({
+        assets: [],
+        chains: {},
+      });
+    }
   });
 
   it('keeps the last-used zero-balance token selected for swap', async () => {
@@ -2353,7 +2512,7 @@ describe('Portfolio', () => {
       expect(container.textContent).toContain('ETH');
       expect(container.textContent).toContain('Ethereum');
       expect(container.textContent).not.toContain(
-        "This wallet doesn't have any token.",
+        "No swappable balance in this wallet.",
       );
     });
   });
@@ -3073,7 +3232,7 @@ describe('Portfolio', () => {
       expect(container.textContent).toContain('ETH');
       expect(container.textContent).toContain('Ethereum');
       expect(container.textContent).not.toContain(
-        "This wallet doesn't have any token.",
+        "No swappable balance in this wallet.",
       );
     });
   });

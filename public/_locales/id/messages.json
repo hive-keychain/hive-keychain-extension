@@ -8297,7 +8297,7 @@
     "description": "Tombol di antara panel dari dan ke pada swap portofolio"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Dompet ini tidak memiliki token."
+    "message": "Dompet ini tidak memiliki saldo yang bisa ditukar."
   },
   "portfolio_refresh": {
     "message": "Segarkan data portfolio"

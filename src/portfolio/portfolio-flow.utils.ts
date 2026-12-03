@@ -688,9 +688,15 @@ export const resolvePortfolioRowToSwapFromAssetId = (
   chains: EvmChain[] = [],
   portfolioChains: PortfolioChainDisplayRecord = {},
 ): string | undefined => {
-  const candidates = getCanonicalAssetLookup(swapFromAssets).evmBySymbol.get(
-    row.symbol.toUpperCase(),
-  );
+  const lookup = getCanonicalAssetLookup(swapFromAssets);
+  if (!parsePortfolioEvmRowKey(row)) {
+    const ecosystem = getHivePortfolioRowEcosystem(row.symbol);
+    return lookup.firstByEcosystemAndSymbol.get(
+      `${ecosystem}:${row.symbol.toUpperCase()}`,
+    )?.assetId;
+  }
+
+  const candidates = lookup.evmBySymbol.get(row.symbol.toUpperCase());
   return candidates?.find((asset) =>
     portfolioRowMatchesCanonicalAsset(row, asset, chains, portfolioChains),
   )?.assetId;

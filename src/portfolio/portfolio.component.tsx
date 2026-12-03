@@ -663,6 +663,7 @@ export const Portfolio = ({
     useState(false);
   const [hasLoadedSwapAvailableAssets, setHasLoadedSwapAvailableAssets] =
     useState(false);
+  const [swapCatalogLoadFailed, setSwapCatalogLoadFailed] = useState(false);
   const pendingKeychainSwapIdRef = useRef<string | null>(null);
   const [pendingInAppConfirmation, setPendingInAppConfirmation] =
     useState<PortfolioInAppConfirmationContext | null>(null);
@@ -2634,6 +2635,7 @@ export const Portfolio = ({
         await PortfolioSwapCatalogCacheUtils.getCachedSwapCatalog();
       if (cached) {
         hasUsableCatalog = true;
+        setSwapCatalogLoadFailed(false);
         setSwapAvailableAssets(cached.response.assets);
         setPortfolioChains((current) =>
           mergePortfolioChainRecords(current, cached.response.chains),
@@ -2649,6 +2651,7 @@ export const Portfolio = ({
 
       const response =
         await PortfolioSwapCatalogCacheUtils.ensureSwapCatalogCached();
+      setSwapCatalogLoadFailed(false);
       setSwapAvailableAssets(response.assets);
       setPortfolioChains((current) =>
         mergePortfolioChainRecords(current, response.chains),
@@ -2657,6 +2660,7 @@ export const Portfolio = ({
       Logger.error('Unable to load swap available assets', error);
       if (!hasUsableCatalog) {
         setSwapAvailableAssets([]);
+        setSwapCatalogLoadFailed(true);
       }
     } finally {
       isSwapAvailableAssetsLoadInFlightRef.current = false;
@@ -4481,11 +4485,17 @@ export const Portfolio = ({
         : mode === 'sell'
           ? !isRampAvailableAssetsLoading
           : true;
-    const shouldShowEmptyFromAssetError =
+    const swapDataLoadFailed =
+      mode === 'swap' &&
+      (swapCatalogLoadFailed || statusMessage === 'portfolio_load_error');
+    const fromAssetListSettled =
       fromAssetSelectOptions.length === 0 &&
       !isSwapFormInitializing &&
       !isPortfolioLoading &&
       isFromAssetCatalogReady;
+    const shouldShowSwapLoadError = fromAssetListSettled && swapDataLoadFailed;
+    const shouldShowEmptyFromAssetError =
+      fromAssetListSettled && !swapDataLoadFailed;
 
     const fromAssetSelect =
       mode !== 'buy' &&
@@ -4503,13 +4513,15 @@ export const Portfolio = ({
           renderDisplay={renderFromAssetIdentity}
           disabled={fromAssetSelectOptions.length === 0}
           error={
-            shouldShowEmptyFromAssetError
-              ? I18nUtils.getMessage(
-                  mode === 'swap'
-                    ? 'portfolio_swap_no_wallet_tokens'
-                    : 'portfolio_no_matching_assets',
-                )
-              : undefined
+            shouldShowSwapLoadError
+              ? I18nUtils.getMessage('portfolio_load_error')
+              : shouldShowEmptyFromAssetError
+                ? I18nUtils.getMessage(
+                    mode === 'swap'
+                      ? 'portfolio_swap_no_wallet_tokens'
+                      : 'portfolio_no_matching_assets',
+                  )
+                : undefined
           }
           listFooter={
             shouldShowEmptyFromAssetError && mode !== 'swap'

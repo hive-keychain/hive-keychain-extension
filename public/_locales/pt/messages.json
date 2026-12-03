@@ -8297,7 +8297,7 @@
     "description": "Botão entre os painéis de origem e destino do swap do portfolio"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Esta carteira não tem nenhum token."
+    "message": "Esta carteira não tem saldo disponível para swap."
   },
   "portfolio_refresh": {
     "message": "Atualizar dados do portfolio"

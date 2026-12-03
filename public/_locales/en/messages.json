@@ -4732,7 +4732,7 @@
     "message": "No assets match your filters."
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "This wallet doesn't have any token."
+    "message": "No swappable balance in this wallet."
   },
   "portfolio_swap_switch_tokens": {
     "message": "Switch tokens",
