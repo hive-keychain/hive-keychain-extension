@@ -5313,6 +5313,10 @@
     "message": "从私钥导入",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "没有可用的 EVM 链，无法打开钱包设置。",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "输入您要导入的 EVM 帐户的私钥。",
     "description": "EVM > Add wallet main page > Import private key"

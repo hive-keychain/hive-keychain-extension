@@ -5283,6 +5283,10 @@
     "message": "Impor dari kunci pribadi",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Tidak dapat membuka pengaturan karena tidak ada chain EVM yang tersedia.",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "Masukkan kunci pribadi akun EVM yang ingin Anda impor.",
     "description": "EVM > Add wallet main page > Import private key"

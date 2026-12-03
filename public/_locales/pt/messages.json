@@ -5283,6 +5283,10 @@
     "message": "Importar de uma chave privada",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Não é possível abrir a configuração porque nenhuma chain EVM está disponível.",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "Insira a chave privada da conta EVM que deseja importar.",
     "description": "EVM > Add wallet main page > Import private key"

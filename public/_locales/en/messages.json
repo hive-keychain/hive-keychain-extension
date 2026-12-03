@@ -5503,6 +5503,10 @@
     "message": "Import from a private key",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Unable to open EVM wallet setup because no EVM chain is available.",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "Enter the private key of the EVM account you want to import.",
     "description": "EVM > Add wallet main page > Import private key"

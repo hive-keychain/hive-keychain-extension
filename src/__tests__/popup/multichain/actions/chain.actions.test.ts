@@ -57,6 +57,28 @@ describe('chain.actions tests:\n', () => {
     expect(fakeStore.getState().chain).toEqual(evmChain);
   });
 
+  it('still selects the chain when RPC activation fails', async () => {
+    jest
+      .spyOn(EvmRpcUtils, 'getActiveRpc')
+      .mockRejectedValue(new Error('storage unavailable'));
+    const fakeStore = getFakeStore(initialEmptyStateStore);
+
+    await fakeStore.dispatch<any>(setChain(evmChain));
+
+    expect(fakeStore.getState().chain).toEqual(evmChain);
+  });
+
+  it('still selects the chain when saving the active RPC fails', async () => {
+    jest
+      .spyOn(EvmRpcUtils, 'setActiveRpc')
+      .mockRejectedValue(new Error('RPC URL must use HTTP or HTTPS'));
+    const fakeStore = getFakeStore(initialEmptyStateStore);
+
+    await fakeStore.dispatch<any>(setChain(evmChain));
+
+    expect(fakeStore.getState().chain).toEqual(evmChain);
+  });
+
   it('syncs the provider chain when requested', async () => {
     const { syncProviderChainForActiveTab } = await import(
       '@popup/multichain/utils/provider-chain-bootstrap.utils'

@@ -3,6 +3,7 @@ import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
 import { EvmWalletSetupTabUtils } from '@popup/evm/utils/evm-wallet-setup-tab.utils';
 import ImportAccountsFileUtils from '@popup/hive/utils/import-accounts-file.utils';
 import { setChain } from '@popup/multichain/actions/chain.actions';
+import { setErrorMessage } from '@popup/multichain/actions/message.actions';
 import {
   navigateTo,
   navigateToWithParams,
@@ -50,6 +51,7 @@ const AddAccountMain = ({
   isLedgerSupported,
   isEvmLedgerSupported,
   setChain,
+  setErrorMessage,
   chain,
   navigationParams,
 }: PropsFromRedux) => {
@@ -95,21 +97,29 @@ const AddAccountMain = ({
     );
   };
 
-  const navigateToEvmSetupScreen = async (screen: Screen): Promise<void> => {
+  const activateEvmAddAccountChain = async (): Promise<EvmChain | undefined> => {
     const targetChain = await resolveEvmAddAccountChain();
+    if (!targetChain?.chainId) {
+      setErrorMessage('html_popup_evm_chain_unavailable');
+      return undefined;
+    }
+    await setChain(targetChain);
+    return targetChain;
+  };
+
+  const navigateToEvmSetupScreen = async (screen: Screen): Promise<void> => {
+    const targetChain = await activateEvmAddAccountChain();
     if (!targetChain) {
       return;
     }
-    await setChain(targetChain);
     navigateToWithParams(screen, { selectedAccountType: ChainType.EVM });
   };
 
   const handleCreateEvmWallet = async (): Promise<void> => {
-    const targetChain = await resolveEvmAddAccountChain();
+    const targetChain = await activateEvmAddAccountChain();
     if (!targetChain) {
       return;
     }
-    await setChain(targetChain);
     await EvmWalletSetupTabUtils.startEvmCreateWalletFromToolbarPopup(
       () => {
         navigateToWithParams(Screen.CREATE_EVM_WALLET, {
@@ -358,6 +368,7 @@ const connector = connect(mapStateToProps, {
   navigateToWithParams,
   setTitleContainerProperties,
   setChain,
+  setErrorMessage,
 });
 type PropsFromRedux = ConnectedProps<typeof connector>;
 

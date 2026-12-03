@@ -5283,6 +5283,10 @@
     "message": "從私鑰導入",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "沒有可用的 EVM 鏈，無法開啟錢包設定。",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "輸入您要匯入的 EVM 帳戶的私鑰。",
     "description": "EVM > Add wallet main page > Import private key"

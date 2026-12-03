@@ -5283,6 +5283,10 @@
     "message": "Von einem privaten Schlüssel importieren",
     "description": "EVM > Add wallet main page > Import private key"
   },
+  "html_popup_evm_chain_unavailable": {
+    "message": "EVM-Wallet-Setup nicht möglich, weil keine EVM-Chain verfügbar ist.",
+    "description": "EVM > Add wallet main page > missing chain"
+  },
   "html_popup_evm_setup_import_key_text": {
     "message": "Geben Sie den privaten Schlüssel des EVM-Kontos ein, das Sie importieren möchten.",
     "description": "EVM > Add wallet main page > Import private key"
