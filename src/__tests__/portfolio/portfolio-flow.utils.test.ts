@@ -2064,6 +2064,42 @@ describe('PortfolioFlowUtils', () => {
     ).toBeUndefined();
   });
 
+  it('previews the last-used swap pair only for the account that holds the source asset', () => {
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveEngineAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        ethAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        ethAsset,
+        ChainType.EVM,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveAsset,
+        ChainType.EVM,
+      ),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(ethAsset, undefined),
+    ).toBe(false);
+  });
+
   it('maps buy/sell destination assets to hive or evm account kinds', () => {
     expect(
       PortfolioFlowUtils.resolvePortfolioFlowAccountKindForAsset(hiveAsset),

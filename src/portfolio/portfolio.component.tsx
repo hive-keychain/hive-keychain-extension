@@ -1199,28 +1199,43 @@ export const Portfolio = ({
     return map;
   }, [assets, rampAvailableAssets, swapAvailableAssets]);
 
+  const swapPreviewAccountType = selectedAccountKey
+    ? selectedAccount?.type
+    : activeAccountType;
+  const lastUsedFromCanonicalAsset = lastUsedSwapAssets?.fromAssetId
+    ? canonicalAssetById.get(lastUsedSwapAssets.fromAssetId)
+    : undefined;
+  const lastUsedSwapSourceAsset = lastUsedSwapAssets?.fromAssetId
+    ? swapSourceAssets.find(
+        (asset) => asset.assetId === lastUsedSwapAssets.fromAssetId,
+      )
+    : undefined;
+  const canPreviewLastUsedSwap =
+    PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+      lastUsedSwapSourceAsset ?? lastUsedFromCanonicalAsset,
+      swapPreviewAccountType,
+    );
+
   const fromAssetSelectOptions = useMemo(() => {
     if (
       fromAssetOptions.length > 0 ||
       section !== 'swap' ||
       hasLoadedPortfolioBalances ||
-      !lastUsedSwapAssets?.fromAssetId
+      !canPreviewLastUsedSwap ||
+      !lastUsedSwapSourceAsset
     ) {
       return fromAssetOptions;
     }
 
-    const lastUsedAsset = swapSourceAssets.find(
-      (asset) => asset.assetId === lastUsedSwapAssets.fromAssetId,
-    );
-    return lastUsedAsset
-      ? PortfolioFlowUtils.buildCanonicalAssetSelectOptions([lastUsedAsset])
-      : fromAssetOptions;
+    return PortfolioFlowUtils.buildCanonicalAssetSelectOptions([
+      lastUsedSwapSourceAsset,
+    ]);
   }, [
+    canPreviewLastUsedSwap,
     fromAssetOptions,
     hasLoadedPortfolioBalances,
-    lastUsedSwapAssets?.fromAssetId,
+    lastUsedSwapSourceAsset,
     section,
-    swapSourceAssets,
   ]);
 
   const fromCanonicalAsset = useMemo(() => {
@@ -2421,6 +2436,14 @@ export const Portfolio = ({
       return;
     }
 
+    if (
+      section === 'swap' &&
+      !canPreviewLastUsedSwap &&
+      (!fromAssetId || !isSwapFromTokenReady)
+    ) {
+      return;
+    }
+
     if (toAssetOptions.some((option) => option.value === toAssetId)) {
       return;
     }
@@ -2430,7 +2453,9 @@ export const Portfolio = ({
     }
 
     const preferredToAssetId =
-      section === 'swap' ? lastUsedSwapAssets?.toAssetId : undefined;
+      section === 'swap' && canPreviewLastUsedSwap
+        ? lastUsedSwapAssets?.toAssetId
+        : undefined;
 
     setToAssetId(
       PortfolioFlowUtils.getDefaultSelectOptionValue(
@@ -2443,6 +2468,7 @@ export const Portfolio = ({
     fromAssetId,
     fromAssetOptions,
     fromCanonicalAsset,
+    canPreviewLastUsedSwap,
     hasLoadedLastUsedSwapAssets,
     hasLoadedSwapAvailableAssets,
     isSwapAvailableAssetsLoading,
@@ -4130,12 +4156,13 @@ export const Portfolio = ({
       !hasLoadedSwapAvailableAssets ||
       !isSwapFromTokenReady ||
       (fromAssetSelectOptions.length > 0 && !fromAssetId));
+  const lastUsedSwapPreview = canPreviewLastUsedSwap ? lastUsedSwapAssets : null;
   const fromAssetSelectValue =
     fromAssetId ||
-    (isSwapFormInitializing ? (lastUsedSwapAssets?.fromAssetId ?? '') : '');
+    (isSwapFormInitializing ? (lastUsedSwapPreview?.fromAssetId ?? '') : '');
   const toAssetSelectValue =
     toAssetId ||
-    (isSwapFormInitializing ? (lastUsedSwapAssets?.toAssetId ?? '') : '');
+    (isSwapFormInitializing ? (lastUsedSwapPreview?.toAssetId ?? '') : '');
   const isSwapSwitchDisabled = isSwapFormInitializing || !selectedFromRow;
 
   const renderFlow = () => {
@@ -4497,11 +4524,35 @@ export const Portfolio = ({
     const shouldShowEmptyFromAssetError =
       fromAssetListSettled && !swapDataLoadFailed;
 
+    const renderSwapAssetLoadingPreview = () => (
+      <span className="portfolio-flow-select-loading" role="status">
+        <RotatingLogoComponent />
+        <span>{I18nUtils.getMessage('popup_html_loading')}</span>
+      </span>
+    );
+    const showSwapFromAssetLoading =
+      mode === 'swap' &&
+      isSwapFormInitializing &&
+      !(
+        fromAssetSelectValue &&
+        (portfolioRowByKey.has(fromAssetSelectValue) ||
+          canonicalAssetById.has(fromAssetSelectValue))
+      );
+    const showSwapToAssetLoading =
+      mode === 'swap' &&
+      isSwapFormInitializing &&
+      !(toAssetSelectValue && canonicalAssetById.has(toAssetSelectValue));
+
     const fromAssetSelect =
       mode !== 'buy' &&
       (mode === 'swap' || fromAssetSelectOptions.length > 0) ? (
         <PortfolioOverlayListSelect
           id="portfolio-from-asset"
+          className={
+            showSwapFromAssetLoading
+              ? 'portfolio-flow-select--loading'
+              : undefined
+          }
           label={I18nUtils.getMessage('portfolio_from_asset')}
           options={fromAssetSelectOptions}
           value={fromAssetSelectValue}
@@ -4510,7 +4561,10 @@ export const Portfolio = ({
             setFromAssetId(value);
           }}
           renderOption={renderFromAssetIdentity}
-          renderDisplay={renderFromAssetIdentity}
+          renderDisplay={(value) =>
+            renderFromAssetIdentity(value) ??
+            (showSwapFromAssetLoading ? renderSwapAssetLoadingPreview() : null)
+          }
           disabled={fromAssetSelectOptions.length === 0}
           error={
             shouldShowSwapLoadError
@@ -4535,12 +4589,20 @@ export const Portfolio = ({
       mode !== 'sell' && (mode === 'swap' || toAssetOptions.length > 0) ? (
         <PortfolioOverlayListSelect
           id="portfolio-to-asset"
+          className={
+            showSwapToAssetLoading
+              ? 'portfolio-flow-select--loading'
+              : undefined
+          }
           label={I18nUtils.getMessage('portfolio_to_asset')}
           options={filteredToAssetOptions}
           value={toAssetSelectValue}
           onChange={setToAssetId}
           renderOption={renderToAssetIdentity}
-          renderDisplay={renderToAssetIdentity}
+          renderDisplay={(value) =>
+            renderToAssetIdentity(value) ??
+            (showSwapToAssetLoading ? renderSwapAssetLoadingPreview() : null)
+          }
           disabled={toAssetOptions.length === 0}
           listHeader={
             <PortfolioToAssetFilter
@@ -4673,15 +4735,6 @@ export const Portfolio = ({
 
     return (
       <div className="portfolio-flow">
-        {isSwapFormInitializing ? (
-          <div
-            className="portfolio-flow-initializing"
-            data-testid="portfolio-swap-initializing"
-            role="status">
-            <RotatingLogoComponent />
-            <span>{I18nUtils.getMessage('popup_html_loading')}</span>
-          </div>
-        ) : null}
         {shouldShowFlowAccountSelectUpFront ? flowAccountSelect : null}
         {mode === 'buy' ? (
           <>
@@ -4752,7 +4805,7 @@ export const Portfolio = ({
               }
             />
             <div className="portfolio-flow-group">
-              {toAssetOptions.length > 0 ? (
+              {toAssetOptions.length > 0 || isSwapFormInitializing ? (
                 <div className="portfolio-flow-pair-row">
                   {toAssetSelect}
                   <div className="portfolio-flow-pair-row__secondary">

@@ -963,11 +963,19 @@
   }
 }
 
-.portfolio-flow-initializing {
+.portfolio-flow-select--loading {
+  .portfolio-overlay-select__shell.is-disabled,
+  .portfolio-overlay-select__trigger:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+}
+
+.portfolio-flow-select-loading {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--kc-space-2);
+  min-width: 0;
   color: var(--kc-color-text-secondary);
   font-size: var(--kc-font-size-sm);
 
@@ -975,6 +983,7 @@
     width: 1.25rem;
     height: 1.25rem;
     margin: 0;
+    flex-shrink: 0;
   }
 }
 
