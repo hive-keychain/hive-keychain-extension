@@ -57,7 +57,7 @@ describe('clear-all-data.component tests:\n', () => {
 
   it('Must clear user data and go to sign up page', async () => {
     jest.spyOn(VaultUtils, 'getValueFromVault').mockResolvedValue(undefined);
-    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(true);
     AccountUtils.getAccount = jest.fn().mockResolvedValue([]);
     AccountUtils.getAccountsFromLocalStorage = jest.fn().mockResolvedValue([]);
     MkUtils.getMkFromLocalStorage = jest.fn().mockResolvedValue('');

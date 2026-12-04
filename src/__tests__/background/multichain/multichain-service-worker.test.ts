@@ -49,7 +49,7 @@ jest.mock('src/utils/i18n.utils', () => ({
 }));
 jest.mock('src/utils/logger.utils', () => ({
   __esModule: true,
-  default: { log: jest.fn() },
+  default: { log: jest.fn(), error: jest.fn() },
 }));
 jest.mock('src/utils/side-panel-preference.utils', () => ({
   SidePanelPreferenceUtils: {
@@ -233,5 +233,62 @@ describe('multichain service worker message routing', () => {
     expect(saveResponse).toHaveBeenCalledWith(true);
     expect(mkModule.lock).toHaveBeenCalledTimes(1);
     expect(removeResponse).toHaveBeenCalledWith(true);
+  });
+
+  it('reports Firefox vault removal only after the wallet is locked', async () => {
+    process.env.IS_FIREFOX = 'true';
+    const mkModule = await loadMkModule();
+    let releaseLock = () => {};
+    (mkModule.lock as jest.Mock).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseLock = resolve;
+        }),
+    );
+    const addListenerSpy = jest.spyOn(chrome.runtime.onMessage, 'addListener');
+    await import('@background/multichain/multichain-service-worker');
+    const listener = addListenerSpy.mock.calls[0][0] as (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => boolean;
+    const removeResponse = jest.fn();
+
+    expect(
+      listener(
+        { command: VaultCommand.REMOVE_VALUE, key: VaultKey.__MK },
+        internalSender(),
+        removeResponse,
+      ),
+    ).toBe(true);
+    await flushVaultReply();
+
+    expect(removeResponse).not.toHaveBeenCalled();
+    releaseLock();
+    await flushVaultReply();
+    expect(removeResponse).toHaveBeenCalledWith(true);
+  });
+
+  it('does not report Firefox vault removal when locking fails', async () => {
+    process.env.IS_FIREFOX = 'true';
+    const mkModule = await loadMkModule();
+    (mkModule.lock as jest.Mock).mockRejectedValue(new Error('vault unavailable'));
+    const addListenerSpy = jest.spyOn(chrome.runtime.onMessage, 'addListener');
+    await import('@background/multichain/multichain-service-worker');
+    const listener = addListenerSpy.mock.calls[0][0] as (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => boolean;
+    const removeResponse = jest.fn();
+
+    listener(
+      { command: VaultCommand.REMOVE_VALUE, key: VaultKey.__MK },
+      internalSender(),
+      removeResponse,
+    );
+    await flushVaultReply();
+
+    expect(removeResponse).toHaveBeenCalledWith(false);
   });
 });

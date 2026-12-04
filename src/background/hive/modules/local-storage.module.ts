@@ -7,31 +7,54 @@ import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import RpcUtils from 'src/popup/hive/utils/rpc.utils';
 import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
+import Logger from 'src/utils/logger.utils';
 
 export const CURRENT_LOCAL_STORAGE_VERSION = 7;
-const checkAndUpdateLocalStorage = async () => {
+
+const parseLegacySetting = (value: unknown) => {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    Logger.error('Unable to parse a legacy storage setting', error);
+    return undefined;
+  }
+};
+
+const checkAndUpdateLocalStorage = async (legacyPass = false) => {
   const localStorageVersion = await LocalStorageUtils.getValueFromLocalStorage(
     LocalStorageKeyEnum.LOCAL_STORAGE_VERSION,
   );
 
   if (!localStorageVersion) {
+    if (legacyPass) {
+      Logger.error(
+        'Unable to finish identity migration after unlock',
+        new Error('Legacy storage version was not saved'),
+      );
+      return;
+    }
     try {
       const autolock = await LocalStorageUtils.getValueFromLocalStorage(
         LocalStorageKeyEnum.AUTOLOCK,
       );
-      if (autolock) {
+      const parsedAutolock = parseLegacySetting(autolock);
+      if (autolock && parsedAutolock !== undefined) {
         LocalStorageUtils.saveValueInLocalStorage(
           LocalStorageKeyEnum.AUTOLOCK,
-          JSON.parse(autolock),
+          parsedAutolock,
         );
       }
       const rpcList = await LocalStorageUtils.getValueFromLocalStorage(
         LocalStorageKeyEnum.RPC_LIST,
       );
-      if (rpcList) {
+      const parsedRpcList = parseLegacySetting(rpcList);
+      if (rpcList && parsedRpcList !== undefined) {
         LocalStorageUtils.saveValueInLocalStorage(
           LocalStorageKeyEnum.RPC_LIST,
-          JSON.parse(rpcList),
+          parsedRpcList,
         );
       }
 
@@ -71,15 +94,16 @@ const checkAndUpdateLocalStorage = async () => {
       const noConfirm = await LocalStorageUtils.getValueFromLocalStorage(
         LocalStorageKeyEnum.NO_CONFIRM,
       );
-      if (noConfirm) {
+      const parsedNoConfirm = parseLegacySetting(noConfirm);
+      if (noConfirm && parsedNoConfirm !== undefined) {
         LocalStorageUtils.saveValueInLocalStorage(
           LocalStorageKeyEnum.NO_CONFIRM,
-          JSON.parse(noConfirm),
+          parsedNoConfirm,
         );
       }
     } finally {
       await saveNewLocalStorageVersion(2);
-      checkAndUpdateLocalStorage();
+      await checkAndUpdateLocalStorage(true);
     }
   } else {
     switch (localStorageVersion) {
@@ -100,7 +124,7 @@ const checkAndUpdateLocalStorage = async () => {
             { uri: 'https://api.hive.blog', testnet: false } as Rpc,
           );
         }
-        saveNewLocalStorageVersion(3);
+        await saveNewLocalStorageVersion(3);
       }
       case 3: {
         const actualFavoriteUsers: any =
@@ -150,7 +174,7 @@ const checkAndUpdateLocalStorage = async () => {
               favoriteUserData,
             );
           }
-          saveNewLocalStorageVersion(4);
+          await saveNewLocalStorageVersion(4);
         }
       }
       case 4: {
@@ -163,7 +187,7 @@ const checkAndUpdateLocalStorage = async () => {
             LocalStorageKeyEnum.HAS_FINISHED_SIGNUP,
             true,
           );
-        saveNewLocalStorageVersion(5);
+        await saveNewLocalStorageVersion(5);
       }
       case 5: {
         const mk = await MkModule.getMk();
@@ -220,5 +244,7 @@ const saveNewLocalStorageVersion = async (version: number) => {
 };
 
 const LocalStorageModule = { checkAndUpdateLocalStorage };
+
+MkModule.registerAfterUnlockMigration(checkAndUpdateLocalStorage);
 
 export default LocalStorageModule;

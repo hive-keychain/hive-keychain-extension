@@ -5,6 +5,29 @@ import Config from 'src/config';
 let firefoxVault: Record<string, any> = {};
 const walletLockStateListeners = new Set<() => void>();
 
+type VaultRead =
+  | { status: 'value'; value: unknown }
+  | { status: 'unavailable' };
+
+const masterPasswordRemains = (value: unknown) =>
+  value !== undefined && value !== null && value !== '';
+
+const LOCK_CONFIRMATION_ATTEMPTS = 2;
+
+// The Chromium password lives in the offscreen document. A missing document
+// means that copy is gone. A failed or missing query does not.
+const offscreenVaultDocumentIsGone = async (): Promise<boolean> => {
+  if (process.env.IS_FIREFOX || !chrome.offscreen?.hasDocument) {
+    return false;
+  }
+  try {
+    return (await chrome.offscreen.hasDocument()) === false;
+  } catch {
+    // A failed query does not prove the in-memory vault was destroyed.
+    return false;
+  }
+};
+
 const sendVaultCommand = (
   command: VaultCommand,
   payload: Record<string, any>,
@@ -108,11 +131,91 @@ const removeFromVault = async (key: VaultKey) => {
   return result;
 };
 
+// `getValueFromVault` reports both a missing key and a dropped port as
+// `undefined`. Locking needs those apart: a delivered empty value is an empty
+// vault, and a disconnect or runtime error means the vault cannot be read.
+const readVaultEntry = (key: VaultKey): Promise<VaultRead> => {
+  if (process.env.IS_FIREFOX) {
+    if ((global as any).contextType === 'service_worker') {
+      return Promise.resolve({ status: 'value', value: firefoxVault[key] });
+    }
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(
+          { command: VaultCommand.GET_VALUE, key },
+          (value) => {
+            if (chrome.runtime.lastError) {
+              resolve({ status: 'unavailable' });
+              return;
+            }
+            resolve({ status: 'value', value });
+          },
+        );
+      } catch {
+        resolve({ status: 'unavailable' });
+      }
+    });
+  }
+
+  return new Promise((resolve) => {
+    let port: chrome.runtime.Port;
+    try {
+      port = chrome.runtime.connect({ name: Config.vault.portName });
+    } catch {
+      resolve({ status: 'unavailable' });
+      return;
+    }
+    let settled = false;
+    const finish = (reading: VaultRead) => {
+      if (settled) return;
+      settled = true;
+      port.onMessage.removeListener(handleMessage);
+      port.onDisconnect.removeListener(handleDisconnect);
+      try {
+        port.disconnect();
+      } catch {
+        // The port may already be disconnected.
+      }
+      resolve(reading);
+    };
+    function handleMessage(value: unknown) {
+      finish({ status: 'value', value });
+    }
+    function handleDisconnect() {
+      finish({ status: 'unavailable' });
+    }
+    port.onMessage.addListener(handleMessage);
+    port.onDisconnect.addListener(handleDisconnect);
+    try {
+      port.postMessage({ command: VaultCommand.GET_VALUE, key });
+    } catch {
+      finish({ status: 'unavailable' });
+    }
+  });
+};
+
 const VaultUtils = {
   addWalletLockStateListener,
   getValueFromVault,
   saveValueInVault,
   removeFromVault,
+  // `true` or a delivered empty read confirms the password is gone. A dropped
+  // response does not. One retry covers a transient disconnect. On Chromium,
+  // a missing offscreen document is the remaining way to confirm destruction.
+  removeMasterPassword: async (): Promise<void> => {
+    for (let attempt = 0; attempt < LOCK_CONFIRMATION_ATTEMPTS; attempt++) {
+      const removed = await VaultUtils.removeFromVault(VaultKey.__MK);
+      if (removed === true) return;
+      const reading = await readVaultEntry(VaultKey.__MK);
+      if (reading.status === 'unavailable') continue;
+      if (masterPasswordRemains(reading.value)) {
+        throw new Error('Unable to lock the wallet');
+      }
+      return;
+    }
+    if (await offscreenVaultDocumentIsGone()) return;
+    throw new Error('Unable to lock the wallet');
+  },
 };
 
 export default VaultUtils;

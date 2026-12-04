@@ -1,15 +1,14 @@
 import { onRemoveEvm } from '@background/evm/evm-dialog-lifecycle';
 import { EvmRequestHandler } from '@background/evm/requests/evm-request-handler';
 import { onRemoveHive } from '@background/hive/hive-dialog-lifecycle';
+import MkModule from '@background/hive/modules/mk.module';
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { HiveRequestsHandler } from '@background/hive/requests/hive-request-handler';
 import { waitUntilDialogIsReady } from '@background/utils/window.utils';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
-import { VaultKey } from '@reference-data/vault-message-key.enum';
 import Logger from 'src/utils/logger.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
-import VaultUtils from 'src/utils/vault.utils';
 
 const DIALOG_WIDTH = 435;
 const DIALOG_READY_RETRY_MS = 25;
@@ -243,7 +242,9 @@ chrome.windows.onRemoved.addListener(async (id: number) => {
 
   chrome.windows.getAll((windows) => {
     if (windows.length === 0) {
-      VaultUtils.removeFromVault(VaultKey.__MK);
+      void MkModule.lock().catch((error) => {
+        Logger.error('Unable to lock the wallet', error);
+      });
     }
   });
 });

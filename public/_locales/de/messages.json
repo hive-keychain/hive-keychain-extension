@@ -4827,6 +4827,10 @@
     "message": "Logout",
     "description": "Logout"
   },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
+  },
   "validation_error_mandatory": {
     "message": "Dieses Feld ist erforderlich",
     "description": "Form validation error: required"

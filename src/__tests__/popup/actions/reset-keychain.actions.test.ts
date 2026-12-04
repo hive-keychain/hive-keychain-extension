@@ -12,7 +12,7 @@ describe('resetKeychain', () => {
   });
 
   it('clears accounts, the master password, signup state, and local storage', async () => {
-    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(true);
     jest
       .spyOn(LocalStorageUtils, 'clearLocalStorage')
       .mockResolvedValue(undefined);

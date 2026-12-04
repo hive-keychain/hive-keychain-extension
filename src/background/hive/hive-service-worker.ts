@@ -22,12 +22,10 @@ import { PendingRequestSource } from '@interfaces/pending-request.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
-import { VaultKey } from '@reference-data/vault-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
-import VaultUtils from 'src/utils/vault.utils';
 import MkModule from './modules/mk.module';
 import { resolveAcceptedHiveRequest } from './requests/hive-request-dialog-edits';
 import { HiveRequestsHandler } from './requests/hive-request-handler';
@@ -308,7 +306,11 @@ chrome.windows.onRemoved.addListener(() => {
   chrome.windows.getAll(async (windows) => {
     if (windows.length === 0) {
       if (await chrome.offscreen.hasDocument()) {
-        VaultUtils.removeFromVault(VaultKey.__MK);
+        try {
+          await MkModule.lock();
+        } catch (error) {
+          Logger.error('Unable to lock the wallet', error);
+        }
       }
     }
   });

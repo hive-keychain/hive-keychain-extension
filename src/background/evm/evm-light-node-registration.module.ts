@@ -239,8 +239,9 @@ const withState = async <T>(
     needsMigration: boolean,
   ) => Promise<T>,
 ): Promise<T | undefined> => {
-  // Share the lock with password rotation and reset. The background is the
-  // only queue writer, and the lock is released before any HTTP request.
+  // Share the lock with identity migration and password rotation. Chain and
+  // account reads happen before this lock is taken, and it is released
+  // before any HTTP request.
   if (!globalThis.navigator?.locks) {
     if (!warnedAboutLocks) {
       warnedAboutLocks = true;
@@ -280,7 +281,7 @@ const saveState = async (
   identity: IdentityContext,
 ): Promise<boolean> => {
   if (!(await isCurrentIdentity(identity))) return false;
-  await EncryptedLocalStorageUtils.saveEncryptedJson(
+  await EncryptedLocalStorageUtils.saveEncryptedJsonWithinLock(
     STORAGE_KEY,
     state,
     identity.mk,
@@ -315,23 +316,35 @@ const scheduleProcessor = async (state?: RegistrationState): Promise<void> => {
   });
 };
 
+const readRegistrationInventory = async (mk: string) => {
+  const [chains, localAddresses] = await Promise.all([
+    ChainUtils.getConfiguredPublicEvmChains(),
+    EvmWalletUtils.getAllLocalAddresses(mk),
+  ]);
+  const chainIds = new Set(
+    chains
+      .filter((chain) => /^(?:0x[0-9a-f]+|\d+)$/i.test(chain.chainId))
+      .map((chain) => Number(chain.chainId))
+      .filter((chainId) => Number.isSafeInteger(chainId) && chainId > 0),
+  );
+  const addresses = new Set(
+    localAddresses.map((address) => address.trim().toLowerCase()),
+  );
+  const forcedAddress = process.env.FORCED_EVM_WALLET_ADDRESS;
+  if (forcedAddress && addresses.size) addresses.add(forcedAddress.toLowerCase());
+  return { chainIds, addresses };
+};
+
 const reconcile = async (): Promise<boolean> => {
+  const mk: unknown = await VaultUtils.getValueFromVault(VaultKey.__MK);
+  if (typeof mk !== 'string' || !mk) return false;
+  // These reads decrypt accounts and load chain setup. Holding the identity
+  // lock across them made unlock migration wait, so the approval stayed on
+  // the unlock screen.
+  const inventory = await readRegistrationInventory(mk);
   const success = await withState(async (state, identity, needsMigration) => {
-    const [chains, localAddresses] = await Promise.all([
-      ChainUtils.getConfiguredPublicEvmChains(),
-      EvmWalletUtils.getAllLocalAddresses(identity.mk),
-    ]);
-    const chainIds = new Set(
-      chains
-        .filter((chain) => /^(?:0x[0-9a-f]+|\d+)$/i.test(chain.chainId))
-        .map((chain) => Number(chain.chainId))
-        .filter((chainId) => Number.isSafeInteger(chainId) && chainId > 0),
-    );
-    const addresses = new Set(
-      localAddresses.map((address) => address.trim().toLowerCase()),
-    );
-    const forcedAddress = process.env.FORCED_EVM_WALLET_ADDRESS;
-    if (forcedAddress && addresses.size) addresses.add(forcedAddress.toLowerCase());
+    if (identity.mk !== mk) return false;
+    const { chainIds, addresses } = inventory;
 
     let changed = needsMigration;
     for (const [key, entry] of Object.entries(state.entries)) {

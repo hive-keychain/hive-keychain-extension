@@ -9,6 +9,7 @@ import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import EncryptUtils from '@popup/hive/utils/encrypt.utils';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import { VaultKey } from '@reference-data/vault-message-key.enum';
 import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import VaultUtils from 'src/utils/vault.utils';
@@ -128,6 +129,76 @@ describe('EVM light-node background registration', () => {
     await Registration.processQueue();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await readQueue())?.entries[`1:${ADDRESS_A}`].status).toBe('REGISTERED');
+  });
+
+  it('reads chains and accounts before taking the identity lock', async () => {
+    let locked = false;
+    let readWhileLocked = false;
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async <T,>(_name: string, callback: () => Promise<T>) => {
+          locked = true;
+          try {
+            return await callback();
+          } finally {
+            locked = false;
+          }
+        },
+      },
+    });
+    jest
+      .spyOn(ChainUtils, 'getConfiguredPublicEvmChains')
+      .mockImplementation(async () => {
+        if (locked) readWhileLocked = true;
+        return chainIds.map(
+          (chainId) => ({ chainId: `0x${chainId.toString(16)}` }) as EvmChain,
+        );
+      });
+    jest.spyOn(EvmWalletUtils, 'getAllLocalAddresses').mockImplementation(async () => {
+      if (locked) readWhileLocked = true;
+      return walletAddresses;
+    });
+
+    await expect(Registration.reconcile()).resolves.toBe(true);
+    expect(readWhileLocked).toBe(false);
+  });
+
+  it('removes the master password while registration holds the identity lock', async () => {
+    let releaseLock = () => {};
+    let markEntered = () => {};
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async (_name: string, callback: () => Promise<unknown>) => {
+          markEntered();
+          await new Promise<void>((resolve) => {
+            releaseLock = resolve;
+          });
+          return callback();
+        },
+      },
+    });
+    const remove = jest
+      .spyOn(VaultUtils, 'removeFromVault')
+      .mockImplementation(async () => {
+        mk = undefined;
+        return true;
+      });
+    const pending = Registration.reconcile();
+
+    try {
+      await entered;
+      await MkModule.lock();
+      expect(remove).toHaveBeenCalledWith(VaultKey.__MK);
+      expect(mk).toBeUndefined();
+    } finally {
+      releaseLock();
+    }
+    await pending;
   });
 
   it('leaves the queue untouched if the browser does not expose Web Locks', async () => {
