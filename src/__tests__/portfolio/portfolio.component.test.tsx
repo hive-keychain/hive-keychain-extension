@@ -18,7 +18,10 @@ import {
   PortfolioApiUtils,
 } from 'src/portfolio/portfolio-api.utils';
 import { PortfolioFlowUtils } from 'src/portfolio/portfolio-flow.utils';
-import { PortfolioAvailableAssetsResponse } from 'src/portfolio/portfolio-api.interface';
+import {
+  PortfolioAvailableAssetsResponse,
+  PortfolioCanonicalAsset,
+} from 'src/portfolio/portfolio-api.interface';
 import { Portfolio } from 'src/portfolio/portfolio.component';
 import { PortfolioSwapCatalogCacheUtils } from 'src/portfolio/portfolio-swap-catalog-cache.utils';
 import { PortfolioUtils } from 'src/utils/porfolio.utils';
@@ -92,7 +95,24 @@ const swapCatalogFixture: PortfolioAvailableAssetsResponse = {
   chains: {},
 };
 
-const mockPortfolioListAvailableAssets = () => {
+const btcAsset: PortfolioCanonicalAsset = {
+  assetId: 'utxo:native:bitcoin',
+  ecosystem: 'utxo',
+  symbol: 'BTC',
+  name: 'Bitcoin',
+  chainId: 'bitcoin',
+  address: null,
+  decimals: 8,
+  isNative: true,
+  familyId: 'utxo:native:btc',
+  logoUrl: null,
+  priceUsd: 0,
+  rankScore: 90,
+};
+
+const mockPortfolioListAvailableAssets = (
+  assets: PortfolioCanonicalAsset[] = swapAssetsFixture,
+) => {
   (PortfolioApiUtils.listAvailableAssets as jest.Mock).mockImplementation(
     async (params: {
       mode: string;
@@ -104,7 +124,7 @@ const mockPortfolioListAvailableAssets = () => {
           mode: 'swap',
           direction: null,
           sourceAssetId: params.sourceAssetId ?? null,
-          assets: swapAssetsFixture,
+          assets,
           chains: {},
         };
       }
@@ -293,6 +313,9 @@ const maticToken = {
 describe('Portfolio', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (PortfolioApiUtils.canExecutePortfolioQuote as jest.Mock).mockReturnValue(
+      true,
+    );
     (
       ActiveAccountUtils.getActiveAccountNameFromLocalStorage as jest.Mock
     ).mockResolvedValue(undefined);
@@ -3216,13 +3239,15 @@ describe('Portfolio', () => {
 
   const renderSwapPortfolio = async (options?: {
     amount?: string;
+    assets?: PortfolioCanonicalAsset[];
     evmAccounts?: React.ComponentProps<typeof Portfolio>['evmAccounts'];
   }) => {
+    const assets = options?.assets ?? swapAssetsFixture;
     (PortfolioApiUtils.listAssets as jest.Mock).mockResolvedValue({
-      assets: swapAssetsFixture,
+      assets,
       chains: {},
     });
-    mockPortfolioListAvailableAssets();
+    mockPortfolioListAvailableAssets(assets);
 
     const view = render(
       <Portfolio
@@ -3273,6 +3298,133 @@ describe('Portfolio', () => {
 
     return view;
   };
+
+  it('validates the recipient of provisional swap quotes and requotes for valid addresses', async () => {
+    const quote = {
+      quoteId: 'btc-quote',
+      provider: 'changelly',
+      providerName: 'Changelly',
+      estimatedToAmount: '0.01',
+      executionType: 'in_app',
+      transaction: null,
+    };
+    const response = { quotes: [quote], request: { mode: 'swap' } };
+    let resolveOutdatedQuotes!: (value: typeof response) => void;
+    const outdatedQuotes = new Promise<typeof response>((resolve) => {
+      resolveOutdatedQuotes = resolve;
+    });
+    const getQuotes = PortfolioApiUtils.getQuotes as jest.Mock;
+    getQuotes
+      .mockResolvedValueOnce(response)
+      .mockReturnValueOnce(outdatedQuotes)
+      .mockResolvedValueOnce({
+        ...response,
+        quotes: [{ ...quote, estimatedToAmount: '0.02' }],
+      });
+    (PortfolioApiUtils.canExecutePortfolioQuote as jest.Mock).mockReturnValue(
+      false,
+    );
+    (PortfolioApiUtils.resolveExecutablePortfolioQuoteId as jest.Mock)
+      .mockReturnValueOnce(quote.quoteId)
+      .mockReturnValueOnce(quote.quoteId);
+
+    const { container, getByTestId, queryByTestId } = await renderSwapPortfolio({
+      amount: '0',
+      assets: [...swapAssetsFixture, btcAsset],
+    });
+    await selectOverlayOption(container, 'portfolio-to-asset', (text) =>
+      text.includes('BTC'),
+    );
+    const recipientInput = getByTestId('portfolio-recipient-address');
+    const amountInput = container.querySelector(
+      '.portfolio-flow .portfolio-amount-field input[type="number"]',
+    ) as HTMLInputElement;
+    const getContinueButton = () =>
+      container.querySelector<HTMLButtonElement>(
+        '.portfolio-flow-actions button',
+      );
+    const placeholderAddress =
+      PortfolioFlowUtils.resolvePortfolioQuotePlaceholderAddress(btcAsset);
+    const destinationAddress = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
+
+    jest.useFakeTimers();
+    const advanceQuoteDebounce = async () => {
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+    };
+    try {
+      fireEvent.change(amountInput, { target: { value: '0.1' } });
+      await advanceQuoteDebounce();
+      expect(getQuotes).toHaveBeenCalledTimes(1);
+      expect(getQuotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toAddress: placeholderAddress }),
+        expect.any(AbortSignal),
+      );
+
+      fireEvent.click(getByTestId('portfolio-swap-quote-input'));
+      expect(container.querySelector('.portfolio-quote-card')).not.toBeNull();
+      expect(container.querySelector('.not-executable')).toBeNull();
+      expect(
+        container.querySelector('.portfolio-flow-actions .portfolio-status'),
+      ).toBeNull();
+      expect(getByTestId('portfolio-swap-quote-value').textContent).toBe('0.01');
+      expect(getContinueButton()?.disabled).toBe(false);
+      fireEvent.click(getContinueButton()!);
+      const requiredError = container.querySelector(
+        '#portfolio-recipient-address-error',
+      )?.textContent;
+      expect(requiredError).toBeTruthy();
+
+      fireEvent.change(recipientInput, { target: { value: 'bc1q' } });
+      await advanceQuoteDebounce();
+      expect(getQuotes).toHaveBeenCalledTimes(1);
+      fireEvent.click(getContinueButton()!);
+      const invalidError = container.querySelector(
+        '#portfolio-recipient-address-error',
+      )?.textContent;
+      expect(invalidError).toBeTruthy();
+      expect(invalidError).not.toBe(requiredError);
+      expect(PortfolioApiUtils.createExecution).not.toHaveBeenCalled();
+
+      fireEvent.change(recipientInput, {
+        target: { value: placeholderAddress },
+      });
+      expect(getByTestId('portfolio-swap-quote-value').textContent).toBe('');
+      expect(getContinueButton()).toBeNull();
+      expect(queryByTestId('portfolio-swap-quote-loading')).not.toBeNull();
+      await advanceQuoteDebounce();
+      expect(getQuotes).toHaveBeenCalledTimes(2);
+      expect(getQuotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toAddress: placeholderAddress }),
+        expect.any(AbortSignal),
+      );
+      const firstRecipientQuoteSignal: AbortSignal = getQuotes.mock.calls[1][1];
+
+      fireEvent.change(recipientInput, {
+        target: { value: destinationAddress },
+      });
+      expect(firstRecipientQuoteSignal.aborted).toBe(true);
+      await advanceQuoteDebounce();
+      expect(getQuotes).toHaveBeenCalledTimes(3);
+      expect(getQuotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toAddress: destinationAddress }),
+        expect.any(AbortSignal),
+      );
+      await act(async () => {
+        resolveOutdatedQuotes(response);
+      });
+      expect(getByTestId('portfolio-swap-quote-value').textContent).toBe('0.02');
+      fireEvent.click(getByTestId('portfolio-swap-quote-input'));
+      expect(container.querySelector('.not-executable')).not.toBeNull();
+      expect(
+        container.querySelector('.portfolio-flow-actions .portfolio-status'),
+      ).not.toBeNull();
+      expect(getContinueButton()?.disabled).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('does not request swap quotes when amount is zero', async () => {
     await renderSwapPortfolio({ amount: '0' });
@@ -5262,21 +5414,6 @@ describe('Portfolio', () => {
       priceUsd: 0,
       rankScore: 100,
     };
-    const btcAsset = {
-      assetId: 'utxo:native:bitcoin',
-      ecosystem: 'utxo',
-      symbol: 'BTC',
-      name: 'Bitcoin',
-      chainId: 'bitcoin',
-      address: null,
-      decimals: 8,
-      isNative: true,
-      familyId: 'utxo:native:btc',
-      logoUrl: null,
-      priceUsd: 0,
-      rankScore: 90,
-    };
-
     (PortfolioApiUtils.listAssets as jest.Mock).mockResolvedValue({
       assets: [swapAssetsFixture[0], hiveAsset, btcAsset],
       chains: {},

@@ -605,7 +605,10 @@ export const Portfolio = ({
     PortfolioFiatLocaleUtils.getPreferredFiatCurrencyCode(),
   );
   const hasUserSelectedFiatRef = useRef(false);
-  const [quoteResponse, setQuoteResponse] = useState<PortfolioQuoteResponse>();
+  const [fetchedQuotes, setFetchedQuotes] = useState<{
+    response: PortfolioQuoteResponse;
+    swapRecipient: string | null | undefined;
+  }>();
   const [selectedQuoteId, setSelectedQuoteId] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [statusMessageParams, setStatusMessageParams] = useState<string[]>();
@@ -1463,6 +1466,17 @@ export const Portfolio = ({
     selectedAccountFromAddress,
     toCanonicalAsset,
   ]);
+
+  // Keep provisional quotes distinct if the typed address matches the placeholder.
+  const swapQuoteRecipient =
+    flowMode === 'swap' && requiresRecipientInput
+      ? (resolvedToAddress ?? null)
+      : undefined;
+  const isAwaitingSwapRecipient = swapQuoteRecipient === null;
+  const quoteResponse =
+    fetchedQuotes?.swapRecipient === swapQuoteRecipient
+      ? fetchedQuotes?.response
+      : undefined;
 
   const resolvedFromAssetId = useMemo(
     () =>
@@ -2459,7 +2473,7 @@ export const Portfolio = ({
   ]);
 
   useEffect(() => {
-    setQuoteResponse(undefined);
+    setFetchedQuotes(undefined);
     setSelectedQuoteId('');
     resetFlowFormFields();
     if (section === 'portfolio') {
@@ -3270,7 +3284,7 @@ export const Portfolio = ({
       const quoteId = PortfolioApiUtils.resolveExecutablePortfolioQuoteId(
         response.quotes,
       );
-      setQuoteResponse(response);
+      setFetchedQuotes({ response, swapRecipient: swapQuoteRecipient });
       setSelectedQuoteId(quoteId);
       if (!options?.preserveExpandedQuotesPanel) {
         setIsQuotesPanelExpanded(false);
@@ -3284,7 +3298,7 @@ export const Portfolio = ({
         return { status: 'aborted' };
       }
       Logger.error('Unable to load portfolio quotes', error);
-      setQuoteResponse(undefined);
+      setFetchedQuotes(undefined);
       setSelectedQuoteId('');
       const amountError =
         PortfolioApiUtils.resolvePortfolioAmountQuoteError(error);
@@ -3326,7 +3340,7 @@ export const Portfolio = ({
 
     swapQuoteRefreshDeadlineRef.current = 0;
     setQuoteRefreshCountdown(null);
-    setQuoteResponse(undefined);
+    setFetchedQuotes(undefined);
     setSelectedQuoteId('');
     setIsQuotesPanelExpanded(false);
     setAmountQuoteError(null);
@@ -3340,6 +3354,7 @@ export const Portfolio = ({
     selectedAccountKey,
     fiatCurrency,
     paymentMethod,
+    swapQuoteRecipient,
   ]);
 
   const scheduleSwapQuoteAutoRefresh = useCallback(() => {
@@ -3422,6 +3437,7 @@ export const Portfolio = ({
     selectedAccountKey,
     fiatCurrency,
     paymentMethod,
+    swapQuoteRecipient,
     triggerFlowQuoteRefresh,
   ]);
 
@@ -4142,6 +4158,9 @@ export const Portfolio = ({
     const canExecuteSelectedQuote = selectedQuote
       ? PortfolioApiUtils.canExecutePortfolioQuote(selectedQuote)
       : false;
+    const canContinueWithSelectedQuote =
+      !hasInsufficientFromBalance &&
+      (isAwaitingSwapRecipient || canExecuteSelectedQuote);
     const hasAvailableQuotes = (quoteResponse?.quotes.length ?? 0) > 0;
     const isAwaitingFirstSwapQuote =
       isQuoteAutoFetchSection(mode) &&
@@ -4367,6 +4386,7 @@ export const Portfolio = ({
         quote={quote}
         isSelected={selectedQuoteId === quote.quoteId}
         isExecutable={PortfolioApiUtils.canExecutePortfolioQuote(quote)}
+        isProvisional={isAwaitingSwapRecipient}
         onSelect={() => setSelectedQuoteId(quote.quoteId)}
       />
     );
@@ -4791,28 +4811,19 @@ export const Portfolio = ({
             )}
           </div>
         )}
-        {(selectedQuoteId ||
-          (selectedQuote && !canExecuteSelectedQuote)) && (
+        {selectedQuote && (
           <div className="portfolio-flow-actions">
-            {selectedQuoteId && (
-              <ButtonComponent
-                label="portfolio_continue"
-                type={ButtonType.ALTERNATIVE}
-                disabled={
-                  !canExecuteSelectedQuote || hasInsufficientFromBalance
+            <ButtonComponent
+              label="portfolio_continue"
+              type={ButtonType.ALTERNATIVE}
+              disabled={!canContinueWithSelectedQuote}
+              onClick={() => {
+                if (canContinueWithSelectedQuote) {
+                  void executeQuote(selectedQuote);
                 }
-                onClick={() => {
-                  if (
-                    selectedQuote &&
-                    canExecuteSelectedQuote &&
-                    !hasInsufficientFromBalance
-                  ) {
-                    void executeQuote(selectedQuote);
-                  }
-                }}
-              />
-            )}
-            {selectedQuote && !canExecuteSelectedQuote && (
+              }}
+            />
+            {!isAwaitingSwapRecipient && !canExecuteSelectedQuote && (
               <div className="portfolio-status">
                 {I18nUtils.getMessage(
                   'portfolio_provider_execution_unavailable',
