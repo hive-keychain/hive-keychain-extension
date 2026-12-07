@@ -108,8 +108,13 @@ const chromeMessageHandler = (
       return true;
     case VaultCommand.REMOVE_VALUE:
       if (!process.env.IS_FIREFOX) return false;
-      MkModule.lock();
-      sendResponse(true);
+      void Promise.resolve(MkModule.lock()).then(
+        () => sendResponse(true),
+        (error) => {
+          Logger.error('Unable to lock the wallet', error);
+          sendResponse(false);
+        },
+      );
       return true;
   }
   return false;

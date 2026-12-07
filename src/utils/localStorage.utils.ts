@@ -114,10 +114,14 @@ const clearLocalStorage = () =>
   });
 
 const removeFromLocalStorage = async (key: LocalStorageKeyEnum) => {
-  if (isIdentityStorageKey(key)) {
-    EncryptedLocalStorageUtils.removeCachedValue(key);
+  if (!isIdentityStorageKey(key)) {
+    await chrome.storage.local.remove(key);
+    return;
   }
-  await chrome.storage.local.remove(key);
+  await EncryptedLocalStorageUtils.withIdentityStorageLock(async () => {
+    EncryptedLocalStorageUtils.removeCachedValue(key);
+    await chrome.storage.local.remove(key);
+  });
 };
 
 const LocalStorageUtils = {

@@ -4827,6 +4827,10 @@
     "message": "Logout",
     "description": "Logout"
   },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
+  },
   "validation_error_mandatory": {
     "message": "Este campo é obrigatório",
     "description": "Form validation error: required"
@@ -5282,6 +5286,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Importar de uma chave privada",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Não é possível abrir a configuração porque nenhuma chain EVM está disponível.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Insira a chave privada da conta EVM que deseja importar.",
@@ -8293,7 +8301,7 @@
     "description": "Botão entre os painéis de origem e destino do swap do portfolio"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Esta carteira não tem nenhum token."
+    "message": "Esta carteira não tem saldo disponível para swap."
   },
   "portfolio_refresh": {
     "message": "Atualizar dados do portfolio"

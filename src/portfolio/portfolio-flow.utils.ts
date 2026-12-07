@@ -688,9 +688,15 @@ export const resolvePortfolioRowToSwapFromAssetId = (
   chains: EvmChain[] = [],
   portfolioChains: PortfolioChainDisplayRecord = {},
 ): string | undefined => {
-  const candidates = getCanonicalAssetLookup(swapFromAssets).evmBySymbol.get(
-    row.symbol.toUpperCase(),
-  );
+  const lookup = getCanonicalAssetLookup(swapFromAssets);
+  if (!parsePortfolioEvmRowKey(row)) {
+    const ecosystem = getHivePortfolioRowEcosystem(row.symbol);
+    return lookup.firstByEcosystemAndSymbol.get(
+      `${ecosystem}:${row.symbol.toUpperCase()}`,
+    )?.assetId;
+  }
+
+  const candidates = lookup.evmBySymbol.get(row.symbol.toUpperCase());
   return candidates?.find((asset) =>
     portfolioRowMatchesCanonicalAsset(row, asset, chains, portfolioChains),
   )?.assetId;
@@ -2049,6 +2055,21 @@ export const resolvePortfolioFlowAccountKindForAsset = (
   return isHivePortfolioEcosystem(asset.ecosystem) ? 'hive' : 'evm';
 };
 
+/** Last-used swap preview is only valid for the account that can hold the source asset. */
+export const lastUsedSwapMatchesAccountType = (
+  fromAsset: PortfolioCanonicalAsset | undefined,
+  accountType: ChainType | undefined,
+): boolean => {
+  const assetKind = resolvePortfolioFlowAccountKindForAsset(fromAsset);
+  if (assetKind === 'hive') {
+    return accountType === ChainType.HIVE;
+  }
+  if (assetKind === 'evm') {
+    return accountType === ChainType.EVM;
+  }
+  return false;
+};
+
 export const PORTFOLIO_RECIPIENT_OTHER_VALUE = 'other';
 
 export const resolvePortfolioRecipientFromAsset = (
@@ -2368,6 +2389,7 @@ export const PortfolioFlowUtils = {
   isEligibleToAssetForFromAsset,
   isHivePortfolioEcosystem,
   resolvePortfolioFlowAccountKindForAsset,
+  lastUsedSwapMatchesAccountType,
   isPortfolioSwapExcludedAsset,
   isPortfolioSwapExcludedSymbol,
   isValidPortfolioRecipientAddress,

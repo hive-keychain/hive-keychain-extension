@@ -40,18 +40,145 @@ describe('mk.actions tests:\n', () => {
   });
 
   describe('forgetMk tests:\n', () => {
-    test('Must remove mk', () => {
+    test('clears the session only after the master password is removed', async () => {
+      let releaseRemove = (_value?: unknown) => {};
       const mockRemove = jest
         .spyOn(VaultUtils, 'removeFromVault')
-        .mockImplementation(() => Promise.resolve());
+        .mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              releaseRemove = resolve;
+            }),
+        );
+      const clearCache = jest.spyOn(EncryptedLocalStorageUtils, 'clearCache');
       const fakeStore = getFakeStore({
         ...initialEmptyStateStore,
         mk: mk.user.two,
       });
-      fakeStore.dispatch<any>(mkActions.forgetMk());
-      expect(fakeStore.getState().mk).toBe('');
+
+      const pending = fakeStore.dispatch<any>(mkActions.forgetMk());
+
+      expect(clearCache).toHaveBeenCalledTimes(1);
       expect(mockRemove).toHaveBeenCalledWith(VaultKey.__MK);
+      expect(fakeStore.getState().mk).toBe(mk.user.two);
+      releaseRemove(true);
+      await pending;
+      expect(fakeStore.getState().mk).toBe('');
       mockRemove.mockRestore();
+    });
+
+    const mockVaultRead = (
+      deliver: (
+        message: (value: unknown) => void,
+        disconnect: () => void,
+      ) => void,
+    ) =>
+      jest.spyOn(chrome.runtime, 'connect').mockImplementation(() => {
+        let onMessage: (value: unknown) => void = () => undefined;
+        let onDisconnect: () => void = () => undefined;
+        return {
+          onMessage: {
+            addListener: (listener: (value: unknown) => void) => {
+              onMessage = listener;
+            },
+            removeListener: jest.fn(),
+          },
+          onDisconnect: {
+            addListener: (listener: () => void) => {
+              onDisconnect = listener;
+            },
+            removeListener: jest.fn(),
+          },
+          disconnect: jest.fn(),
+          postMessage: jest.fn(() => {
+            deliver(onMessage, onDisconnect);
+          }),
+        } as unknown as chrome.runtime.Port;
+      });
+
+    test.each([
+      ['false', false],
+      ['an ambiguous result', undefined],
+    ])(
+      'keeps the session when removal returns %s and the password remains',
+      async (_label, removed) => {
+        const connect = mockVaultRead((message) => message('still-here'));
+        jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(removed);
+        const fakeStore = getFakeStore({
+          ...initialEmptyStateStore,
+          mk: mk.user.two,
+        });
+
+        await expect(
+          fakeStore.dispatch<any>(mkActions.forgetMk()),
+        ).rejects.toThrow('Unable to lock the wallet');
+        expect(fakeStore.getState().mk).toBe(mk.user.two);
+        expect(connect).toHaveBeenCalled();
+        connect.mockRestore();
+      },
+    );
+
+    test.each([
+      ['false', false],
+      ['an ambiguous result', undefined],
+    ])(
+      'clears the session when removal returns %s and the vault is already empty',
+      async (_label, removed) => {
+        const connect = mockVaultRead((message) => message(undefined));
+        jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(removed);
+        const fakeStore = getFakeStore({
+          ...initialEmptyStateStore,
+          mk: mk.user.two,
+        });
+
+        await fakeStore.dispatch<any>(mkActions.forgetMk());
+        expect(fakeStore.getState().mk).toBe('');
+        connect.mockRestore();
+      },
+    );
+
+    test('keeps the session when the vault cannot be read and the offscreen document still exists', async () => {
+      const originalOffscreen = chrome.offscreen;
+      (chrome as any).offscreen = {
+        hasDocument: jest.fn().mockResolvedValue(true),
+      };
+      const connect = mockVaultRead((_message, disconnect) => disconnect());
+      jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+      const fakeStore = getFakeStore({
+        ...initialEmptyStateStore,
+        mk: mk.user.two,
+      });
+
+      try {
+        await expect(
+          fakeStore.dispatch<any>(mkActions.forgetMk()),
+        ).rejects.toThrow('Unable to lock the wallet');
+        expect(fakeStore.getState().mk).toBe(mk.user.two);
+      } finally {
+        connect.mockRestore();
+        (chrome as any).offscreen = originalOffscreen;
+      }
+    });
+
+    test('clears the session when the offscreen vault document no longer exists', async () => {
+      const originalOffscreen = chrome.offscreen;
+      (chrome as any).offscreen = {
+        hasDocument: jest.fn().mockResolvedValue(false),
+      };
+      const connect = mockVaultRead((_message, disconnect) => disconnect());
+      jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+      const fakeStore = getFakeStore({
+        ...initialEmptyStateStore,
+        mk: mk.user.two,
+      });
+
+      try {
+        await fakeStore.dispatch<any>(mkActions.forgetMk());
+        expect(fakeStore.getState().mk).toBe('');
+      } finally {
+        connect.mockRestore();
+        (chrome as any).offscreen = originalOffscreen;
+      }
     });
   });
 });

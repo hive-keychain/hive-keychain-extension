@@ -4857,6 +4857,10 @@
     "message": "Logout",
     "description": "Logout"
   },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
+  },
   "validation_error_mandatory": {
     "message": "此字段为必填项",
     "description": "Form validation error: required"
@@ -5312,6 +5316,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "从私钥导入",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "没有可用的 EVM 链，无法打开钱包设置。",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "输入您要导入的 EVM 帐户的私钥。",
@@ -8293,7 +8301,7 @@
     "description": "投资组合兑换页中来源与目标面板之间的按钮"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "此钱包没有任何 token。"
+    "message": "此钱包没有可兑换的余额。"
   },
   "portfolio_refresh": {
     "message": "刷新 portfolio 数据"

@@ -1,4 +1,5 @@
 import { Screen } from '@interfaces/screen.interface';
+import { setErrorMessage } from '@popup/multichain/actions/message.actions';
 import { forgetMk } from '@popup/multichain/actions/mk.actions';
 import { resetNav } from '@popup/multichain/actions/navigation.actions';
 import { RootState } from '@popup/multichain/store';
@@ -13,10 +14,17 @@ const SettingsMainPage = ({
   forgetMk,
   hiveAccountsCount,
   resetNav,
+  setErrorMessage,
 }: PropsFromRedux) => {
   const logout = () => {
-    resetNav();
-    forgetMk();
+    void Promise.resolve(forgetMk()).then(
+      () => {
+        resetNav();
+      },
+      () => {
+        setErrorMessage('popup_html_unable_to_lock');
+      },
+    );
   };
 
   return (
@@ -53,6 +61,7 @@ const mapStateToProps = (state: RootState) => {
 const connector = connect(mapStateToProps, {
   forgetMk,
   resetNav,
+  setErrorMessage,
 });
 type PropsFromRedux = ConnectedProps<typeof connector>;
 

@@ -1,8 +1,10 @@
 import { onRemoveEvm } from '@background/evm/evm-dialog-lifecycle';
 import { onRemoveHive } from '@background/hive/hive-dialog-lifecycle';
+import MkModule from '@background/hive/modules/mk.module';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
+import Logger from 'src/utils/logger.utils';
 
 var mockWaitUntilDialogIsReady = jest.fn();
 var mockGetValueFromLocalStorage = jest.fn();
@@ -37,6 +39,12 @@ jest.mock('@background/evm/evm-dialog-lifecycle', () => ({
 
 jest.mock('@background/hive/hive-dialog-lifecycle', () => ({
   onRemoveHive: jest.fn(),
+}));
+
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: {
+    ready: jest.fn(async () => undefined),
+  },
 }));
 
 describe('multichain dialog lifecycle', () => {
@@ -171,6 +179,75 @@ describe('multichain dialog lifecycle', () => {
       expect(callback).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  const lastWindowListener = async () => {
+    await import('@background/multichain/dialog-lifecycle');
+    const event = chrome.windows.onRemoved as typeof chrome.windows.onRemoved & {
+      getListeners?: () => Set<(windowId: number) => Promise<void>>;
+    };
+    const listener = [...(event.getListeners?.() ?? [])].find((candidate) =>
+      candidate.toString().includes('default.lock()'),
+    );
+    if (!listener) {
+      throw new Error('last-window lock listener was not registered');
+    }
+    return listener;
+  };
+
+  it('locks through MkModule when the last browser window closes', async () => {
+    const listener = await lastWindowListener();
+    const lock = jest.spyOn(MkModule, 'lock').mockResolvedValue(undefined);
+    const getAll = jest
+      .spyOn(chrome.windows, 'getAll')
+      .mockImplementation((callback: any) => {
+        callback([]);
+      });
+    try {
+      await listener(4);
+      expect(lock).toHaveBeenCalledTimes(1);
+    } finally {
+      lock.mockRestore();
+      getAll.mockRestore();
+    }
+  });
+
+  it('does not lock while another browser window is open', async () => {
+    const listener = await lastWindowListener();
+    const lock = jest.spyOn(MkModule, 'lock').mockResolvedValue(undefined);
+    const getAll = jest
+      .spyOn(chrome.windows, 'getAll')
+      .mockImplementation((callback: any) => {
+        callback([{ id: 1 }]);
+      });
+    try {
+      await listener(4);
+      expect(lock).not.toHaveBeenCalled();
+    } finally {
+      lock.mockRestore();
+      getAll.mockRestore();
+    }
+  });
+
+  it('logs a failed last-window lock', async () => {
+    const listener = await lastWindowListener();
+    const error = new Error('Unable to lock the wallet');
+    const lock = jest.spyOn(MkModule, 'lock').mockRejectedValue(error);
+    const logged = jest.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    const getAll = jest
+      .spyOn(chrome.windows, 'getAll')
+      .mockImplementation((callback: any) => {
+        callback([]);
+      });
+    try {
+      await listener(4);
+      await Promise.resolve();
+      expect(logged).toHaveBeenCalledWith('Unable to lock the wallet', error);
+    } finally {
+      lock.mockRestore();
+      logged.mockRestore();
+      getAll.mockRestore();
     }
   });
 });

@@ -13,7 +13,7 @@ export const resetKeychain = (): AppThunk => async (dispatch) => {
   dispatch(resetEvmState());
   EvmWalletUtils.invalidateRebuildAccountsCache();
   dispatch(setHasFinishedSignup(false));
-  dispatch(forgetMk());
+  await dispatch(forgetMk());
   dispatch(resetActiveAccount());
   await dispatch(resetChain());
   await LocalStorageUtils.clearLocalStorage();

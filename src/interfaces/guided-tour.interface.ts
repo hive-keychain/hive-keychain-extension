@@ -28,6 +28,8 @@ export interface GuidedTourStep {
   advanceOn?: GuidedTourStepAdvanceOn;
   /** Show this step as soon as its target is mounted, even if the previous target is still on screen. */
   showWhenPresent?: boolean;
+  /** When false, the step keeps its tooltip but does not dim the page or capture other clicks. */
+  blockPage?: boolean;
 }
 
 export interface GuidedTourDefinition {
