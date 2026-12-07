@@ -6859,6 +6859,31 @@
     "message": "Prefer Keychain on legacy dApps",
     "description": "Evm provider compatibility legacy preference title"
   },
+  "evm_legacy_wallet_ask": { "message": "Ask which wallet to use" },
+  "evm_legacy_wallet_browser_default": { "message": "Use browser default" },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Choose a wallet for this site"
+  },
+  "evm_legacy_wallet_picker_wallets": { "message": "Available wallets" },
+  "evm_legacy_wallet_picker_unknown": { "message": "Browser wallet $1" },
+  "evm_legacy_wallet_remember": { "message": "Remember for this site" },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Always prefer Keychain on legacy dApps"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "You can change this in Settings → EVM → Provider compatibility."
+  },
+  "evm_legacy_wallet_saved_sites": { "message": "Saved site choices" },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Use Keychain for legacy login on this site"
+  },
+  "evm_legacy_wallet_clear_site": { "message": "Clear wallet preference" },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Reload to apply your choice. If another extension controls the legacy provider, this site may keep using that wallet."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "Could not save your wallet preference."
+  },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioritize the use of Keychain over other wallets on websites that do not list all available wallets.",
     "description": "Evm provider compatibility legacy preference hint"

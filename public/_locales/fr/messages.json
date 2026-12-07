@@ -6613,6 +6613,45 @@
     "message": "Préférer Keychain sur les dApps héritées",
     "description": "Evm provider compatibility legacy preference title"
   },
+  "evm_legacy_wallet_ask": {
+    "message": "Demander quel portefeuille utiliser"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "Utiliser le choix par défaut du navigateur"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Choisir un portefeuille pour ce site"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "Portefeuilles disponibles"
+  },
+  "evm_legacy_wallet_picker_unknown": {
+    "message": "Portefeuille du navigateur $1"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "Mémoriser pour ce site"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Toujours préférer Keychain sur les anciennes dApps"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "Vous pouvez modifier ce choix dans Paramètres → EVM → Compatibilité des fournisseurs."
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "Choix enregistrés par site"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Utiliser Keychain pour la connexion classique sur ce site"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "Effacer la préférence de portefeuille"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Rechargez la page pour appliquer votre choix. Si une autre extension contrôle le fournisseur historique, le site peut continuer à utiliser son portefeuille."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "Impossible d’enregistrer votre préférence de portefeuille."
+  },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioriser l’utilisation de Keychain par rapport aux autres portefeuilles sur les sites web qui ne listent pas tous les portefeuilles disponibles.",
     "description": "Evm provider compatibility legacy preference hint"

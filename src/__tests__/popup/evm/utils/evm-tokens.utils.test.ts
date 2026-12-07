@@ -906,7 +906,7 @@ describe('evm-tokens.utils proxy metadata tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 
@@ -956,7 +956,7 @@ describe('evm-tokens.utils proxy metadata tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 

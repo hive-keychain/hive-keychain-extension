@@ -1,4 +1,5 @@
 import { EvmServiceWorker } from '@background/evm/evm-service-worker';
+import { registerLegacyWalletPicker } from '@background/evm/legacy-wallet-picker';
 import { HiveServiceWorker } from '@background/hive/hive-service-worker';
 import MkModule from '@background/hive/modules/mk.module';
 import {
@@ -23,6 +24,7 @@ Object.assign(global, { contextType: 'service_worker' });
 
 void I18nUtils.initLanguageFromStorage();
 PendingRequestLifecycle.register();
+registerLegacyWalletPicker();
 HiveServiceWorker.initializeServiceWorker();
 EvmServiceWorker.initializeServiceWorker();
 

@@ -178,14 +178,40 @@ describe('local-storage.module tests:\n', () => {
     );
   });
 
-  it('re-migrates leftover plaintext identity settings when already at version 7', async () => {
+  it('moves Prefer Keychain to Ask before unlock and retries if writing settings fails', async () => {
+    jest.spyOn(MkModule, 'getMk').mockResolvedValue(undefined as any);
+    const values = new Map<LocalStorageKeyEnum, unknown>([
+      [LocalStorageKeyEnum.LOCAL_STORAGE_VERSION, 7],
+      [LocalStorageKeyEnum.EVM_SETTINGS, {
+        smartContracts: { displayPossibleSpam: true },
+        providerCompatibility: { preferOnLegacyDapps: true },
+      }],
+    ]);
+    LocalStorageUtils.getValueFromLocalStorage = jest.fn(async (key: LocalStorageKeyEnum) => values.get(key));
+    const save = jest.spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
+      .mockRejectedValueOnce(new Error('write failed'))
+      .mockImplementation(async (key, value) => { values.set(key as LocalStorageKeyEnum, value); });
+
+    await expect(LocalStorageModule.checkAndUpdateLocalStorage()).rejects.toThrow('write failed');
+    expect(values.get(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION)).toBe(7);
+
+    await LocalStorageModule.checkAndUpdateLocalStorage();
+    expect(values.get(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION)).toBe(8);
+    expect(values.get(LocalStorageKeyEnum.EVM_SETTINGS)).toEqual({
+      smartContracts: { displayPossibleSpam: true, displayNonVerifiedContracts: false },
+      providerCompatibility: { legacyWalletMode: 'ask' },
+    });
+    expect(save).toHaveBeenLastCalledWith(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION, 8);
+  });
+
+  it('re-migrates leftover plaintext identity settings when already at version 8', async () => {
     jest.spyOn(MkModule, 'getMk').mockResolvedValue(mk.user.one);
     const migrateSpy = jest
       .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettings')
       .mockResolvedValue(undefined);
     LocalStorageUtils.getValueFromLocalStorage = jest
       .fn()
-      .mockResolvedValue(7);
+      .mockResolvedValue(8);
     const saveSpy = jest
       .spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
       .mockResolvedValue(undefined);
@@ -226,20 +252,20 @@ describe('local-storage.module tests:\n', () => {
     await LocalStorageModule.checkAndUpdateLocalStorage();
 
     expect(migrateSpy).toHaveBeenCalledWith(mk.user.one);
-    expect(values.get(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION)).toBe(7);
+    expect(values.get(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION)).toBe(8);
     expect(values.get(LocalStorageKeyEnum.NO_CONFIRM)).toEqual({
       alice: { '127.0.0.1': { signBuffer: true } },
     });
   });
 
-  it('does not migrate when already at version 7 and mk is missing', async () => {
+  it('does not migrate identity settings when already at version 8 and mk is missing', async () => {
     jest.spyOn(MkModule, 'getMk').mockResolvedValue(undefined as any);
     const migrateSpy = jest
       .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettings')
       .mockResolvedValue(undefined);
     LocalStorageUtils.getValueFromLocalStorage = jest
       .fn()
-      .mockResolvedValue(7);
+      .mockResolvedValue(8);
 
     await LocalStorageModule.checkAndUpdateLocalStorage();
 

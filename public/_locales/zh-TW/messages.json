@@ -6583,6 +6583,45 @@
     "message": "喜歡 Keychain 而不是舊版 dApps",
     "description": "Evm provider compatibility legacy preference title"
   },
+  "evm_legacy_wallet_ask": {
+    "message": "詢問要使用哪個錢包"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "使用瀏覽器預設錢包"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "為此網站選擇錢包"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "可用錢包"
+  },
+  "evm_legacy_wallet_picker_unknown": {
+    "message": "瀏覽器錢包 $1"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "記住此網站的選擇"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "在舊版 dApp 中一律優先使用 Keychain"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "你可以在設定 → EVM → 提供者相容性中變更此選項。"
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "已儲存的網站選擇"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "在此網站使用 Keychain 進行舊版登入"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "清除錢包偏好"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "重新載入以套用你的選擇。如果其他擴充功能控制舊版提供者，網站可能會繼續使用該錢包。"
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "無法儲存你的錢包偏好。"
+  },
   "evm_provider_compatibility_prefer_hint": {
     "message": "在未列出所有可用錢包的網站上，優先使用 Keychain 而不是其他錢包。",
     "description": "Evm provider compatibility legacy preference hint"

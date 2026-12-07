@@ -1,560 +1,188 @@
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { EvmProvider } from 'src/content-scripts/evm/injected/provider/evm-provider';
+import { describe, expect, it, jest } from '@jest/globals';
+import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import {
+  LEGACY_WALLET_POLICY,
+  LegacyWalletPolicy,
+} from '@interfaces/legacy-wallet.interface';
+import EventEmitter from 'events';
+import type { EvmProvider } from 'src/content-scripts/evm/injected/provider/evm-provider';
+import {
+  createLegacyWalletProvider,
+  ensureProviderCompatibility,
   InjectedWindow,
   LegacyEthereumProvider,
-  PROVIDER_COMPATIBILITY_SYMBOL,
-  ensureProviderCompatibility,
-  registerLegacyProvider,
 } from 'src/content-scripts/evm/injected/provider/provider-compatibility';
 
-const makeProvider = (id: string) =>
-  ({ id }) as unknown as LegacyEthereumProvider & { id: string };
-
-describe('provider-compatibility tests:\n', () => {
-  afterEach(() => {
-    jest.clearAllTimers();
-    jest.clearAllMocks();
-    jest.restoreAllMocks();
-    jest.useRealTimers();
+const accountRequest = { method: EvmRequestMethod.REQUEST_ACCOUNTS };
+const makeProvider = (address: string) =>
+  Object.assign(new EventEmitter(), {
+    request: jest.fn(async () => [address]),
+    selectedAddress: address,
+    chainId: '0x1',
   });
 
-  it('keeps the existing provider primary when legacy preference is disabled', () => {
-    const keychainProvider = makeProvider('keychain');
-    const existingProvider = makeProvider('metamask');
-    const injectedWindow = {
-      ethereum: existingProvider,
-    } as InjectedWindow;
-
-    registerLegacyProvider(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-      'yielding',
-    );
-
-    expect(injectedWindow.ethereum).toBe(existingProvider);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-    expect(injectedWindow.hiveKeychain?.ethereum).toBe(keychainProvider);
-    expect(existingProvider.providers).toEqual([
-      existingProvider,
-      keychainProvider,
-    ]);
+const createPage = () => {
+  const page = new EventTarget() as InjectedWindow;
+  Object.defineProperties(page, {
+    top: { value: page },
+    location: { value: { origin: 'https://example.test' } },
   });
+  return page;
+};
 
-  it('falls back to Keychain on legacy dapps when it is the only wallet', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const injectedWindow = {} as InjectedWindow;
+const applyPolicy = (page: InjectedWindow, policy: LegacyWalletPolicy) =>
+  page.dispatchEvent(
+    Object.assign(new Event('message'), {
+      source: page,
+      origin: page.location.origin,
+      data: { type: LEGACY_WALLET_POLICY, value: policy },
+    }),
+  );
 
-    registerLegacyProvider(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-      'yielding',
-    );
-
-    expect(injectedWindow.ethereum).toBeUndefined();
-
-    jest.runOnlyPendingTimers();
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([keychainProvider]);
-  });
-
-  it('yields to a later provider even after the fallback timers run', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {} as InjectedWindow;
-
-    registerLegacyProvider(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-      'yielding',
-    );
-
-    jest.runOnlyPendingTimers();
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-
-    injectedWindow.ethereum = externalProvider;
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-    ]);
-  });
-
-  it('makes Keychain primary and keeps tracking later providers when enabled', () => {
-    const keychainProvider = makeProvider('keychain');
-    const existingProvider = makeProvider('metamask');
-    const injectedWindow = {
-      ethereum: existingProvider,
-    } as InjectedWindow;
-
-    registerLegacyProvider(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-      'preferred',
-    );
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([
-      keychainProvider,
-      existingProvider,
-    ]);
-
-    const externalProvider = makeProvider('external');
-    injectedWindow.ethereum = externalProvider;
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([
-      keychainProvider,
-      existingProvider,
-      externalProvider,
-    ]);
-    expect(() =>
-      Object.defineProperty(injectedWindow, 'ethereum', {
-        value: externalProvider,
-      }),
-    ).toThrow();
-  });
-
-  const assignLikeLaterWallet = (
-    injectedWindow: InjectedWindow,
-    provider: LegacyEthereumProvider,
-  ) => {
-    try {
-      Object.defineProperty(injectedWindow, 'ethereum', {
-        configurable: false,
-        get: () => provider,
-      });
-    } catch {
-      injectedWindow.ethereum = provider;
-    }
-  };
-
-  it('captures a later wallet assignment after static bootstrap and keeps Keychain primary', () => {
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {} as InjectedWindow;
-
-    ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    const ethereumDescriptor = Object.getOwnPropertyDescriptor(
-      injectedWindow,
-      'ethereum',
-    );
-    expect(ethereumDescriptor?.configurable).toBe(false);
-    expect(typeof ethereumDescriptor?.set).toBe('function');
-
-    assignLikeLaterWallet(injectedWindow, externalProvider);
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum).toBe(injectedWindow.hiveKeychainEthereum);
-    expect(injectedWindow.hiveKeychain?.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([
-      keychainProvider,
-      externalProvider,
-    ]);
-  });
-
-  it('exposes the later wallet in yielding mode while Keychain stays discoverable', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {} as InjectedWindow;
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    controller.configure('yielding');
-    assignLikeLaterWallet(injectedWindow, externalProvider);
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-    ]);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-    expect(injectedWindow.hiveKeychain?.ethereum).toBe(keychainProvider);
-  });
-
-  it('yields to an external provider captured before mode configuration', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {
-      ethereum: externalProvider,
-    } as InjectedWindow;
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([
-      keychainProvider,
-      externalProvider,
-    ]);
-
-    controller.configure('yielding');
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-    ]);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-  });
-
-  it('yields to a wallet assigned during provisional preferred mode', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {} as InjectedWindow;
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    injectedWindow.ethereum = externalProvider;
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-
-    controller.configure('yielding');
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-    ]);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-  });
-
-  it('yields to an external provider assigned after mode configuration', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const laterProvider = makeProvider('metamask');
-    const injectedWindow = {} as InjectedWindow;
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    controller.configure('yielding');
-    expect(injectedWindow.ethereum).toBeUndefined();
-
-    injectedWindow.ethereum = externalProvider;
-    injectedWindow.ethereum = laterProvider;
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-      laterProvider,
-    ]);
-  });
-
-  it('falls back to Keychain when yielding mode never sees another wallet', () => {
-    jest.useFakeTimers();
-    const keychainProvider = makeProvider('keychain');
-    const injectedWindow = {} as InjectedWindow;
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    controller.configure('yielding');
-    expect(injectedWindow.ethereum).toBeUndefined();
-
-    jest.runOnlyPendingTimers();
-
-    expect(injectedWindow.ethereum).toBe(keychainProvider);
-    expect(injectedWindow.ethereum?.providers).toEqual([keychainProvider]);
-  });
-
-  it('deduplicates captured providers', () => {
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const otherProvider = makeProvider('other');
-    externalProvider.providers = [
-      externalProvider,
-      otherProvider,
-      otherProvider,
-    ];
-    const injectedWindow = {} as InjectedWindow;
-
-    ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    injectedWindow.ethereum = externalProvider;
-    injectedWindow.ethereum = externalProvider;
-
-    expect(injectedWindow.ethereum?.providers).toEqual([
-      keychainProvider,
-      externalProvider,
-      otherProvider,
-    ]);
-  });
-
-  it('preserves an already-fixed external descriptor and still publishes Keychain', () => {
-    jest.useFakeTimers();
-    const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
-    const keychainProvider = makeProvider('keychain');
-    const externalProvider = makeProvider('external');
-    const injectedWindow = {} as InjectedWindow;
-
-    Object.defineProperty(injectedWindow, 'ethereum', {
-      configurable: false,
-      enumerable: true,
-      writable: false,
-      value: externalProvider,
+const setupPicker = (
+  policy: LegacyWalletPolicy = { mode: 'ask' },
+  includeExternal = true,
+) => {
+  const keychain = makeProvider('keychain');
+  const external = makeProvider('external');
+  const choices = [
+    { provider: keychain, candidate: { id: 0, walletId: 'keychain' } },
+  ];
+  if (includeExternal)
+    choices.push({
+      provider: external,
+      candidate: { id: 1, walletId: 'io.example' },
     });
+  const pick = jest.fn<() => Promise<number | null>>().mockResolvedValue(1);
+  const wrapper = createLegacyWalletProvider(
+    keychain,
+    () => choices,
+    () => external,
+    async () => policy,
+    pick,
+  );
+  return { wrapper, keychain, external, pick, choices };
+};
 
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
+describe('legacy EVM compatibility', () => {
+  it('leaves a locked incumbent and its request method intact', async () => {
+    const page = createPage();
+    const external = makeProvider('external');
+    const original = external.request;
+    Object.defineProperty(page, 'ethereum', {
+      configurable: false,
+      get: () => external,
+    });
+    const keychain = makeProvider('keychain') as unknown as EvmProvider;
+    ensureProviderCompatibility(page, keychain).configure('preferred');
+    applyPolicy(page, { mode: 'prefer-keychain' });
+    expect(page.ethereum).toBe(external);
+    expect(external.request).toBe(original);
+    expect(external).not.toHaveProperty('providers');
+    expect(page.hiveKeychain?.ethereum).toBe(keychain);
+  });
 
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-    expect(injectedWindow.hiveKeychain?.ethereum).toBe(keychainProvider);
-    expect(keychainProvider.providers).toEqual([
-      keychainProvider,
-      externalProvider,
-    ]);
-
-    const scheduledRetries = setTimeoutSpy.mock.calls.length;
+  it('allows a later wallet to define its provider without reclaiming the global', () => {
+    const page = createPage();
+    const keychain = makeProvider('keychain') as unknown as EvmProvider;
+    const external = makeProvider('external');
+    const controller = ensureProviderCompatibility(page, keychain);
+    expect(
+      Object.getOwnPropertyDescriptor(page, 'ethereum')?.configurable,
+    ).toBe(true);
+    Object.defineProperty(page, 'ethereum', {
+      configurable: true,
+      value: external,
+    });
     controller.configure('preferred');
-    expect(setTimeoutSpy.mock.calls.length).toBe(scheduledRetries);
-
-    controller.configure('yielding');
-
-    expect(injectedWindow.ethereum).toBe(externalProvider);
-    expect(externalProvider.providers).toEqual([
-      externalProvider,
-      keychainProvider,
-    ]);
-    expect(
-      Object.getOwnPropertyDescriptor(injectedWindow, 'ethereum')?.get,
-    ).toBe(undefined);
-
-    jest.runOnlyPendingTimers();
-    expect(injectedWindow.ethereum).toBe(externalProvider);
+    applyPolicy(page, { mode: 'ask' });
+    expect(page.ethereum).toBe(external);
+    expect(external).not.toHaveProperty('providers');
   });
 
-  it('forwards legacy calls when another wallet already locked ethereum', () => {
-    jest.useFakeTimers();
-    let keychainCalls = 0;
-    const keychainProvider = makeProvider('keychain');
-    const keychainState = keychainProvider as LegacyEthereumProvider & {
-      request: (args: unknown) => string;
-      selectedAddress: string | null;
-      chainId: string;
-    };
-    keychainState.request = () => {
-      keychainCalls += 1;
-      return 'keychain';
-    };
-    keychainState.selectedAddress = '0xkeychain';
-    keychainState.chainId = '0x89';
-    const lockedProvider: {
-      currentProvider?: { request?: (args: unknown) => unknown };
-      request: (args: unknown) => string;
-      selectedAddress: string | null;
-      chainId: string;
-    } = {
-      request: () => 'external',
-      selectedAddress: '0xexternal',
-      chainId: '0x1',
-    };
-    const lockedProxy = new Proxy(lockedProvider, {
-      get(target, key, receiver) {
-        if (target.currentProvider) {
-          return Reflect.get(target.currentProvider, key, receiver);
-        }
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    const injectedWindow = {} as InjectedWindow;
-    Object.defineProperty(injectedWindow, 'ethereum', {
-      configurable: false,
-      enumerable: true,
-      get: () => lockedProxy,
-    });
-
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-
-    expect(injectedWindow.ethereum).toBe(lockedProxy);
-    expect(injectedWindow.ethereum?.request?.({})).toBe('keychain');
-    expect(keychainCalls).toBe(1);
-    expect(injectedWindow.ethereum?.selectedAddress).toBe('0xkeychain');
-    expect(injectedWindow.ethereum?.chainId).toBe('0x89');
-    keychainState.selectedAddress = '0xnext';
-    expect(injectedWindow.ethereum?.selectedAddress).toBe('0xnext');
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
-
-    jest.runOnlyPendingTimers();
-    expect(injectedWindow.ethereum?.request?.({})).toBe('keychain');
-    expect(keychainCalls).toBe(2);
-
-    controller.configure('yielding');
-
-    expect(injectedWindow.ethereum?.request?.({})).toBe('external');
-    expect(injectedWindow.ethereum?.selectedAddress).toBe('0xexternal');
-    expect(injectedWindow.ethereum?.chainId).toBe('0x1');
-    expect(keychainCalls).toBe(2);
+  it('captures ordinary assignments and exposes the unmodified browser wallet in browser-default mode', () => {
+    const page = createPage();
+    const keychain = makeProvider('keychain') as unknown as EvmProvider;
+    const external = makeProvider('external');
+    ensureProviderCompatibility(page, keychain);
+    page.ethereum = external;
+    expect(page.ethereum?.providers).toEqual([keychain, external]);
+    applyPolicy(page, { mode: 'browser-default' });
+    expect(page.ethereum).toBe(external);
+    expect(external).not.toHaveProperty('providers');
   });
 
-  it('forwards subscriptions and legacy state when ethereum is locked', () => {
-    jest.useFakeTimers();
-    const keychainListeners = new Map<
-      string,
-      Set<(...args: unknown[]) => void>
-    >();
-    const externalListeners = new Map<
-      string,
-      Set<(...args: unknown[]) => void>
-    >();
-    const keychainProvider = makeProvider('keychain');
-    const keychainState = keychainProvider as LegacyEthereumProvider & {
-      isConnected: () => boolean;
-      send: (method: string) => string;
-      enable: () => string;
-      networkVersion: string;
-      emit: (event: string, ...args: unknown[]) => void;
-    };
-    const bindKeychainListener =
-      (register: boolean) =>
-      (event: string, listener: (...args: unknown[]) => void) => {
-        const listeners = keychainListeners.get(event) ?? new Set();
-        if (register) listeners.add(listener);
-        else listeners.delete(listener);
-        keychainListeners.set(event, listeners);
-        return keychainProvider;
-      };
-    keychainState.isConnected = () => true;
-    keychainState.send = (method) => `keychain:${method}`;
-    keychainState.enable = () => 'keychain-enable';
-    keychainState.networkVersion = '137';
-    keychainState.on = bindKeychainListener(true);
-    keychainState.removeListener = bindKeychainListener(false);
-    keychainState.emit = (event, ...args) => {
-      keychainListeners.get(event)?.forEach((listener) => listener(...args));
-    };
-
-    const lockedProvider: {
-      currentProvider?: { request?: (args: unknown) => unknown };
-      isConnected: () => boolean;
-      send: (method: string) => string;
-      enable: () => string;
-      networkVersion: string;
-      on: (event: string, listener: (...args: unknown[]) => void) => unknown;
-      removeListener: (
-        event: string,
-        listener: (...args: unknown[]) => void,
-      ) => unknown;
-      emit: (event: string, ...args: unknown[]) => void;
-    } = {
-      isConnected: () => false,
-      send: (method) => `external:${method}`,
-      enable: () => 'external-enable',
-      networkVersion: '1',
-      on: (event, listener) => {
-        const listeners = externalListeners.get(event) ?? new Set();
-        listeners.add(listener);
-        externalListeners.set(event, listeners);
-        return lockedProvider;
-      },
-      removeListener: (event, listener) => {
-        externalListeners.get(event)?.delete(listener);
-        return lockedProvider;
-      },
-      emit: (event, ...args) => {
-        externalListeners.get(event)?.forEach((listener) => listener(...args));
-      },
-    };
-    const lockedProxy = new Proxy(lockedProvider, {
-      get(target, key, receiver) {
-        if (target.currentProvider) {
-          return Reflect.get(target.currentProvider, key, receiver);
-        }
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    const injectedWindow = {} as InjectedWindow;
-    Object.defineProperty(injectedWindow, 'ethereum', {
-      configurable: false,
-      enumerable: true,
-      get: () => lockedProxy,
-    });
-
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-    const ethereum = injectedWindow.ethereum;
+  it('prompts for legacy login and pins calls, address and events to the selected wallet', async () => {
+    const { wrapper, keychain, external, pick } = setupPicker();
     const accountsChanged = jest.fn();
+    wrapper.on('accountsChanged', accountsChanged);
+    expect(wrapper.isConnected()).toBe(true);
+    expect(wrapper.chainId).toBe('0x1');
+    await expect(
+      wrapper.request({ method: EvmRequestMethod.GET_ACCOUNTS }),
+    ).resolves.toEqual([]);
+    await expect(
+      wrapper.request({ method: EvmRequestMethod.PERSONAL_SIGN }),
+    ).rejects.toMatchObject({ code: 4100 });
+    expect(pick).not.toHaveBeenCalled();
 
-    expect(ethereum?.isConnected?.()).toBe(true);
-    expect(ethereum?.send?.('eth_accounts')).toBe('keychain:eth_accounts');
-    expect(ethereum?.enable?.()).toBe('keychain-enable');
-    expect(ethereum?.networkVersion).toBe('137');
-    expect(ethereum?.on?.('accountsChanged', accountsChanged)).toBe(ethereum);
-    keychainState.emit('accountsChanged', ['0xkeychain']);
-    expect(accountsChanged).toHaveBeenCalledWith(['0xkeychain']);
-    ethereum?.removeListener?.('accountsChanged', accountsChanged);
-    keychainState.emit('accountsChanged', ['0xother']);
-    expect(accountsChanged).toHaveBeenCalledTimes(1);
-
-    controller.configure('yielding');
-
-    expect(ethereum?.isConnected?.()).toBe(false);
-    expect(ethereum?.send?.('eth_accounts')).toBe('external:eth_accounts');
-    expect(ethereum?.enable?.()).toBe('external-enable');
-    expect(ethereum?.networkVersion).toBe('1');
-    ethereum?.on?.('accountsChanged', accountsChanged);
-    lockedProvider.emit('accountsChanged', ['0xexternal']);
-    expect(accountsChanged).toHaveBeenCalledWith(['0xexternal']);
-    keychainState.emit('accountsChanged', ['0xkeychain']);
-    expect(accountsChanged).toHaveBeenCalledTimes(2);
+    await expect(wrapper.enable()).resolves.toEqual(['external']);
+    await expect(
+      wrapper.request({ method: EvmRequestMethod.GET_ACCOUNTS }),
+    ).resolves.toEqual(['external']);
+    expect(wrapper.selectedAddress).toBe('external');
+    expect(wrapper.chainId).toBe('0x1');
+    external.emit('accountsChanged', ['external']);
+    keychain.emit('accountsChanged', ['keychain']);
+    expect(accountsChanged.mock.calls).toEqual([[['external']]]);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(keychain.request).not.toHaveBeenCalled();
   });
 
-  it('stores the compatibility controller on a shared non-enumerable symbol', () => {
-    const keychainProvider = makeProvider('keychain');
-    const otherProvider = makeProvider('other');
-    const injectedWindow = {} as InjectedWindow;
+  it('uses the saved site wallet before global Prefer Keychain', async () => {
+    const { wrapper, pick } = setupPicker({
+      mode: 'prefer-keychain',
+      walletId: 'io.example',
+    });
+    await expect(wrapper.request(accountRequest)).resolves.toEqual([
+      'external',
+    ]);
+    expect(pick).not.toHaveBeenCalled();
+  });
 
-    const controller = ensureProviderCompatibility(
-      injectedWindow,
-      keychainProvider as unknown as EvmProvider,
-    );
-    const descriptor = Object.getOwnPropertyDescriptor(
-      injectedWindow,
-      PROVIDER_COMPATIBILITY_SYMBOL,
-    );
+  it('uses Keychain directly for a legacy-only dApp when no other wallet is present', async () => {
+    const { wrapper, pick } = setupPicker({ mode: 'ask' }, false);
+    await expect(wrapper.request(accountRequest)).resolves.toEqual([
+      'keychain',
+    ]);
+    expect(pick).not.toHaveBeenCalled();
+  });
 
-    expect(descriptor?.enumerable).toBe(false);
-    expect(descriptor?.configurable).toBe(false);
-    expect(Object.getOwnPropertySymbols(injectedWindow)).toContain(
-      PROVIDER_COMPATIBILITY_SYMBOL,
-    );
-    expect(controller.provider).toBe(keychainProvider);
-    expect(
-      ensureProviderCompatibility(
-        injectedWindow,
-        otherProvider as unknown as EvmProvider,
-      ).provider,
-    ).toBe(keychainProvider);
-    expect(injectedWindow.hiveKeychainEthereum).toBe(keychainProvider);
+  it('asks again when a saved wallet is missing and permits a retry after cancellation', async () => {
+    const { wrapper, pick, keychain, external } = setupPicker({
+      mode: 'prefer-keychain',
+      walletId: 'io.missing',
+    });
+    pick.mockResolvedValueOnce(null);
+    await expect(wrapper.request(accountRequest)).rejects.toMatchObject({
+      code: 4001,
+    });
+    expect(keychain.request).not.toHaveBeenCalled();
+    expect(external.request).not.toHaveBeenCalled();
+    await expect(wrapper.request(accountRequest)).resolves.toEqual([
+      'external',
+    ]);
+  });
+
+  it('shares one picker across concurrent connection requests', async () => {
+    const { wrapper, pick, external } = setupPicker();
+    await expect(
+      Promise.all([
+        wrapper.request(accountRequest),
+        wrapper.request(accountRequest),
+      ]),
+    ).resolves.toEqual([['external'], ['external']]);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(external.request).toHaveBeenCalledTimes(1);
   });
 });

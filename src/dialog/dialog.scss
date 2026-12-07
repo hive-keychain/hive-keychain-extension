@@ -90,3 +90,29 @@ html {
     }
   }
 }
+.legacy-wallet-picker {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  color: var(--main-font-color);
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+
+  label {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 0;
+  }
+
+  fieldset {
+    padding: 8px 12px;
+  }
+
+  .legacy-wallet-picker-actions {
+    display: flex;
+    gap: 8px;
+  }
+}
