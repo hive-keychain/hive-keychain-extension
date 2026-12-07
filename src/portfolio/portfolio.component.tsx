@@ -58,6 +58,7 @@ import { SVGIcons } from 'src/common-ui/icons.enum';
 import { InputType } from 'src/common-ui/input/input-type.enum';
 import InputComponent from 'src/common-ui/input/input.component';
 import RotatingLogoComponent from 'src/common-ui/rotating-logo/rotating-logo.component';
+import { SlidingBarComponent } from 'src/common-ui/switch-bar/sliding-bar.component';
 import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
 import { ActiveAccount } from 'src/interfaces/active-account.interface';
 import { LocalAccount } from 'src/interfaces/local-account.interface';
@@ -89,6 +90,8 @@ import {
 import { PortfolioEvmApprovalUtils } from 'src/portfolio/portfolio-evm-approval.utils';
 import { PortfolioEvmPermitUtils } from 'src/portfolio/portfolio-evm-permit.utils';
 import { PortfolioEvmBalanceRefreshUtils } from 'src/portfolio/portfolio-evm-balance-refresh.utils';
+import { useEvmAccountsPortfolio } from 'src/portfolio/portfolio-evm-accounts.hook';
+import { PortfolioEvmBalancesUtils } from 'src/portfolio/portfolio-evm-balances.utils';
 import { EvmSwapConfirmationBalanceUtils } from '@popup/evm/utils/evm-swap-confirmation-balance.utils';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
@@ -106,11 +109,14 @@ import {
 } from 'src/portfolio/portfolio-in-app-confirmation.interface';
 import { PortfolioSwapCatalogCacheUtils } from 'src/portfolio/portfolio-swap-catalog-cache.utils';
 import { PortfolioHiveEngineBalanceBreakdown } from 'src/portfolio/portfolio.interface';
+import { useHiveAccountsPortfolio } from 'src/portfolio/portfolio-hive-accounts.hook';
 import { PortfolioAccountAvatar } from 'src/portfolio/ui/portfolio-account-avatar.component';
 import { PortfolioBalancesSection } from 'src/portfolio/ui/portfolio-balances-section.component';
 import { PortfolioComingSoon } from 'src/portfolio/ui/portfolio-coming-soon.component';
 import { PortfolioComplianceReviewBanner } from 'src/portfolio/ui/portfolio-compliance-review-banner.component';
 import { PortfolioConfirmationStepComponent } from 'src/portfolio/ui/portfolio-confirmation-step.component';
+import { PortfolioEvmAccountsSection } from 'src/portfolio/ui/portfolio-evm-accounts-section.component';
+import { PortfolioHiveAccountsSection } from 'src/portfolio/ui/portfolio-hive-accounts-section.component';
 import { PortfolioHistoryPaginationUtils } from 'src/portfolio/portfolio-history-pagination.utils';
 import { PortfolioHistoryCard } from 'src/portfolio/ui/portfolio-history-card.component';
 import { PortfolioHistoryDisplayUtils } from 'src/portfolio/ui/portfolio-history-display.utils';
@@ -133,6 +139,12 @@ import ImageUtils from 'hive-keychain-commons/lib/utils/images.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
 
 type PortfolioSection = 'portfolio' | PortfolioMode | 'history';
+type PortfolioView = 'assets' | 'hiveAccounts' | 'evmAccounts';
+const PORTFOLIO_VIEWS: { value: PortfolioView; label: string }[] = [
+  { value: 'assets', label: 'portfolio_by_account' },
+  { value: 'hiveAccounts', label: 'portfolio_hive_accounts' },
+  { value: 'evmAccounts', label: 'portfolio_evm_accounts' },
+];
 const PORTFOLIO_SECTION_HASHES: PortfolioSection[] = [
   'portfolio',
   'swap',
@@ -334,26 +346,6 @@ const resolveEvmPortfolioChain = (
   );
 };
 
-const getEvmTokenUsdValue = (token: NativeAndErc20Token): number | null => {
-  const priceUsd = token.tokenInfo.priceUsd;
-  if (
-    priceUsd === null ||
-    priceUsd === undefined ||
-    !Number.isFinite(priceUsd) ||
-    priceUsd === 0
-  ) {
-    return null;
-  }
-
-  const decimals =
-    token.tokenInfo.type === EVMSmartContractType.ERC20
-      ? Number((token.tokenInfo as EvmSmartContractInfoErc20).decimals)
-      : 18;
-  const balance = Number(ethers.formatUnits(token.balance, decimals));
-
-  return Number.isFinite(balance) ? priceUsd * balance : null;
-};
-
 const mapEvmTokenToPortfolioRow = (
   token: NativeAndErc20Token,
   chainById: Map<string, EvmChain>,
@@ -375,17 +367,14 @@ const mapEvmTokenToPortfolioRow = (
       ? (token.tokenInfo as EvmSmartContractInfoErc20).contractAddress
       : 'native';
   const rowChainId = resolvedChain?.chainId ?? token.tokenInfo.chainId ?? '';
-  const decimals =
-    token.tokenInfo.type === EVMSmartContractType.ERC20
-      ? Number((token.tokenInfo as EvmSmartContractInfoErc20).decimals)
-      : 18;
+  const decimals = PortfolioEvmBalancesUtils.getTokenDecimals(token);
 
   return {
     key: `${rowChainId}:${token.tokenInfo.symbol}:${contractAddress}`,
     symbol: token.tokenInfo.symbol,
     network: resolvedChain?.name ?? '',
     balance: token.formattedBalance,
-    usdValue: getEvmTokenUsdValue(token),
+    usdValue: PortfolioEvmBalancesUtils.getTokenUsdValue(token),
     priceUsd,
     decimals,
     logoUrl: token.tokenInfo.logo ?? null,
@@ -541,6 +530,12 @@ export const Portfolio = ({
   const [section, setSection] = useState<PortfolioSection>(() =>
     getPortfolioSectionFromHash(window.location.hash),
   );
+  const [portfolioView, setPortfolioView] = useState<PortfolioView>('assets');
+  const isHiveAccountsView =
+    section === 'portfolio' && portfolioView === 'hiveAccounts';
+  const isEvmAccountsView =
+    section === 'portfolio' && portfolioView === 'evmAccounts';
+  const isAccountsMatrix = isHiveAccountsView || isEvmAccountsView;
   const [featureFlags, setFeatureFlags] = useState<PortfolioFeatureFlags>(
     DEFAULT_PORTFOLIO_FEATURE_FLAGS,
   );
@@ -702,6 +697,12 @@ export const Portfolio = ({
     return request;
   }, []);
 
+  const hiveAccountsPortfolio = useHiveAccountsPortfolio(
+    hiveAccounts.map(({ name }) => name),
+    isHiveAccountsView,
+    getHiveTokens,
+  );
+
   const getSetupEvmChains = useCallback(() => {
     if (!setupEvmChainsPromiseRef.current) {
       setupEvmChainsPromiseRef.current =
@@ -719,6 +720,28 @@ export const Portfolio = ({
   const [accountOptions, setAccountOptions] = useState<AccountOption[]>(() =>
     buildDefaultPortfolioAccountOptions(hiveAccounts, evmAccounts),
   );
+
+  const evmMatrixAccounts = useMemo(
+    () =>
+      accountOptions.flatMap((option) =>
+        option.type === ChainType.EVM
+          ? [{
+              address: option.value.toLowerCase(),
+              label: option.label,
+              seedName: EvmAccountUtils.getSeedName(option.account),
+            }]
+          : [],
+      ),
+    [accountOptions],
+  );
+  const evmAccountsPortfolio = useEvmAccountsPortfolio(
+    evmMatrixAccounts.map(({ address }) => address),
+    isEvmAccountsView,
+    getSetupEvmChains,
+  );
+  const accountsMatrixPortfolio = isHiveAccountsView
+    ? hiveAccountsPortfolio
+    : evmAccountsPortfolio;
 
   useEffect(() => {
     sectionRef.current = section;
@@ -1972,7 +1995,7 @@ export const Portfolio = ({
     if (!hasResolvedInitialAccountSelection || !selectedAccountKey) return;
 
     const shouldLoadBalances =
-      section === 'portfolio' ||
+      (section === 'portfolio' && !isAccountsMatrix) ||
       ((section === 'sell' || section === 'swap') &&
         !isCurrentSectionComingSoon);
     if (!shouldLoadBalances) return;
@@ -1989,6 +2012,7 @@ export const Portfolio = ({
     accountOptions,
     hasResolvedInitialAccountSelection,
     isCurrentSectionComingSoon,
+    isAccountsMatrix,
     section,
     selectedAccountKey,
   ]);
@@ -3212,6 +3236,11 @@ export const Portfolio = ({
   ]);
 
   const handleRefreshPortfolioData = async () => {
+    if (isAccountsMatrix) {
+      accountsMatrixPortfolio.refresh();
+      return;
+    }
+
     if (!selectedAccountKey || isRefreshing) return;
 
     setIsRefreshing(true);
@@ -5086,6 +5115,24 @@ export const Portfolio = ({
       );
     }
 
+    if (isHiveAccountsView) {
+      return (
+        <PortfolioHiveAccountsSection
+          state={hiveAccountsPortfolio.state}
+          accountCount={hiveAccounts.length}
+        />
+      );
+    }
+
+    if (isEvmAccountsView) {
+      return (
+        <PortfolioEvmAccountsSection
+          state={evmAccountsPortfolio.state}
+          accounts={evmMatrixAccounts}
+        />
+      );
+    }
+
     if (showInitialPortfolioSpinner || showFlowLoadingSpinner) {
       return (
         <div className="rotating-logo-wrapper">
@@ -5115,6 +5162,9 @@ export const Portfolio = ({
     (section !== 'portfolio' && section !== 'history');
   const showPortfolioRefreshButton =
     !pendingInAppConfirmation && section === 'portfolio';
+  const isPortfolioRefreshPending = isAccountsMatrix
+    ? accountsMatrixPortfolio.state.status === 'loading'
+    : isPortfolioLoading || isRefreshing;
 
   return (
     <div className="portfolio-app-shell" data-testid="portfolio-page">
@@ -5198,26 +5248,43 @@ export const Portfolio = ({
                         <button
                           aria-label={I18nUtils.getMessage('portfolio_refresh')}
                           className="portfolio-refresh-button"
-                          disabled={isPortfolioLoading || isRefreshing}
+                          disabled={
+                            isPortfolioRefreshPending ||
+                            (isAccountsMatrix && accountsMatrixPortfolio.state.status === 'empty')
+                          }
                           onClick={() => void handleRefreshPortfolioData()}
                           title={I18nUtils.getMessage('portfolio_refresh')}
                           type="button">
                           <SVGIcon
                             className={`portfolio-refresh-icon ${
-                              isRefreshing || isPortfolioLoading ? 'rotate' : ''
+                              isPortfolioRefreshPending ? 'rotate' : ''
                             }`}
                             icon={SVGIcons.SWAPS_HISTORY_REFRESH}
                           />
                         </button>
                       )}
                     </div>
-                    {!pendingInAppConfirmation && (
+                    {!pendingInAppConfirmation && !isAccountsMatrix && (
                       <p>{I18nUtils.getMessage(pageDescriptionKey)}</p>
                     )}
                   </header>
                 )}
+                {showPortfolioRefreshButton && (
+                  <div
+                    className="portfolio-view-switch"
+                    role="group"
+                    aria-label={I18nUtils.getMessage('portfolio_section_portfolio')}>
+                    <SlidingBarComponent
+                      id="portfolio-view"
+                      values={PORTFOLIO_VIEWS}
+                      selectedValue={portfolioView}
+                      onChange={setPortfolioView}
+                    />
+                  </div>
+                )}
                 {renderSectionContent()}
-                {statusMessage &&
+                {!isAccountsMatrix &&
+                  statusMessage &&
                   statusMessage !== 'portfolio_no_quote_available' && (
                     <div className="portfolio-status" role="status">
                       {I18nUtils.getMessage(statusMessage, statusMessageParams)}

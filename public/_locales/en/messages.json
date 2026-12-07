@@ -4717,6 +4717,13 @@
   "portfolio_status": { "message": "Status" },
   "portfolio_date": { "message": "Date" },
   "portfolio_assets": { "message": "Assets" },
+  "portfolio_by_account": { "message": "By account" },
+  "portfolio_hive_accounts": { "message": "All Hive accounts" },
+  "portfolio_evm_accounts": { "message": "All EVM accounts" },
+  "portfolio_remove_account_filter": {
+    "message": "Remove $1 from the account filter",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": { "message": "Filter by name or symbol" },
   "portfolio_symbol_filter": { "message": "Filter by symbol" },
   "portfolio_to_asset_filter_hint": {

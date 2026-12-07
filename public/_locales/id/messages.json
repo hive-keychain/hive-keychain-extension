@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Aset"
   },
+  "portfolio_by_account": {
+    "message": "Per akun"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Semua akun Hive"
+  },
+  "portfolio_evm_accounts": { "message": "Semua akun EVM" },
+  "portfolio_remove_account_filter": {
+    "message": "Hapus $1 dari filter akun",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Filter nama atau simbol"
   },

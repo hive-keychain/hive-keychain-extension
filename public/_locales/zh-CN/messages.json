@@ -4586,6 +4586,17 @@
   "portfolio_assets": {
     "message": "资产"
   },
+  "portfolio_by_account": {
+    "message": "按账户"
+  },
+  "portfolio_hive_accounts": {
+    "message": "所有 Hive 账户"
+  },
+  "portfolio_evm_accounts": { "message": "所有 EVM 账户" },
+  "portfolio_remove_account_filter": {
+    "message": "从账户筛选中移除 $1",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "按名称或 symbol 筛选"
   },

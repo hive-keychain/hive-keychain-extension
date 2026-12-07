@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Vermögenswerte"
   },
+  "portfolio_by_account": {
+    "message": "Nach Konto"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Alle Hive-Konten"
+  },
+  "portfolio_evm_accounts": { "message": "Alle EVM-Konten" },
+  "portfolio_remove_account_filter": {
+    "message": "$1 aus dem Kontofilter entfernen",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Nach Name oder Symbol filtern"
   },

@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Ativos"
   },
+  "portfolio_by_account": {
+    "message": "Por conta"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Todas as contas Hive"
+  },
+  "portfolio_evm_accounts": { "message": "Todas as contas EVM" },
+  "portfolio_remove_account_filter": {
+    "message": "Remover $1 do filtro de contas",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Filtrar por nome ou símbolo"
   },
