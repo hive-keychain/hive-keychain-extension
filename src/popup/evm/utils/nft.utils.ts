@@ -8,6 +8,7 @@ import { EvmNFTMetadata } from '@popup/evm/interfaces/evm-ntf.interface';
 import { EVMSmartContractType } from '@popup/evm/interfaces/evm-tokens.interface';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { ethers } from 'ethers';
+import { substituteNftMetadataUriId } from 'hive-keychain-commons/lib/evm/nft-display.utils';
 import { BaseApi } from 'src/api/base';
 import { IpfsUtils } from 'src/utils/ipfs.utils';
 import Logger from 'src/utils/logger.utils';
@@ -19,20 +20,12 @@ const getImgFromMetadata = (metadata: EvmNFTMetadata): string => {
   return metadata.image;
 };
 
-const getTokenIdForUriTemplate = (tokenId: string): string => {
-  try {
-    return BigInt(tokenId).toString(16).padStart(64, '0');
-  } catch {
-    return tokenId;
-  }
-};
-
 const getMetadataFromURI = async (
   uri: string,
   tokenId: string,
 ): Promise<EvmNFTMetadata> => {
-  if (uri && uri.includes('{id}')) {
-    uri = uri.replace('{id}', getTokenIdForUriTemplate(tokenId));
+  if (uri) {
+    uri = substituteNftMetadataUriId(uri, tokenId);
   }
   let metadata;
   try {

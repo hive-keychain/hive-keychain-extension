@@ -34,6 +34,12 @@ import {
   TransactionRequest,
   TransactionResponse,
 } from 'ethers';
+import {
+  getTransactionData,
+  getTransactionType,
+  providerTransactionDataFromResponse as mapTransactionResponse,
+  weiFromDecimalGwei,
+} from 'hive-keychain-commons/lib/evm/transaction-data.utils';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
@@ -159,91 +165,13 @@ const persistPendingTransactions = async (
   );
 };
 
-const coerceSignedTransactionType = (type: number | undefined) => {
-  if (isBlobOrDelegationTransactionType(type)) {
-    return Number(EvmTransactionType.EIP_1559);
-  }
-  return type;
-};
-
-const getTransactionType = (
-  requestType: TransactionRequest['type'],
-  gasFee?: GasFeeEstimationBase,
-) => {
-  if (gasFee?.type !== undefined) {
-    return coerceSignedTransactionType(Number(gasFee.type));
-  }
-
-  if (requestType != null) {
-    return coerceSignedTransactionType(Number(requestType));
-  }
-
-  return undefined;
-};
-
-const getTransactionData = (data: TransactionRequest['data']) => {
-  if (data == null) {
-    return undefined;
-  }
-
-  if (data === '') {
-    return '0x';
-  }
-
-  return data;
-};
-
-const getWeiFromGwei = (value: Decimal.Value) => {
-  const wei = new Decimal(value).mul('1000000000');
-
-  if (wei.lte(0)) {
-    return BigInt(0);
-  }
-
-  return BigInt(wei.ceil().toFixed(0));
-};
+const getWeiFromGwei = (value: Decimal.Value) =>
+  weiFromDecimalGwei(new Decimal(value));
 
 /** For cancel/speed-up fee UI: GasFeePanel only runs estimates when `transactionData` is set. */
 const providerTransactionDataFromResponse = (
   tx: TransactionResponse,
-): ProviderTransactionData => {
-  const rawData = tx.data;
-  let data = '';
-  if (rawData != null && rawData !== '0x') {
-    data = typeof rawData === 'string' ? rawData : ethers.hexlify(rawData);
-  }
-
-  const txType = tx.type;
-  const isEip1559 =
-    txType === 2 ||
-    (tx.maxFeePerGas != null && tx.maxPriorityFeePerGas != null);
-
-  const out: ProviderTransactionData = {
-    from: tx.from,
-    data,
-    type: isEip1559 ? EvmTransactionType.EIP_1559 : EvmTransactionType.LEGACY,
-    value: tx.value != null ? ethers.toBeHex(tx.value) : '0x0',
-    nonce: Number(tx.nonce),
-  };
-
-  if (tx.to) {
-    out.to = tx.to;
-  }
-  if (tx.gasLimit != null) {
-    out.gasLimit = Number(tx.gasLimit);
-  }
-  if (tx.maxFeePerGas != null) {
-    out.maxFeePerGas = ethers.toBeHex(tx.maxFeePerGas);
-  }
-  if (tx.maxPriorityFeePerGas != null) {
-    out.maxPriorityFeePerGas = ethers.toBeHex(tx.maxPriorityFeePerGas);
-  }
-  if (tx.gasPrice != null && tx.maxFeePerGas == null) {
-    out.gasPrice = ethers.toBeHex(tx.gasPrice);
-  }
-
-  return out;
-};
+): ProviderTransactionData => mapTransactionResponse(tx, ethers);
 
 const trackPendingTransactionConfirmation = (
   transactionResponse: TransactionResponse,

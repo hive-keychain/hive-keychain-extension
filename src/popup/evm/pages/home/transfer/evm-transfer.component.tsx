@@ -41,6 +41,7 @@ import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { RootState } from '@popup/multichain/store';
 import Decimal from 'decimal.js';
 import { ethers, parseUnits } from 'ethers';
+import { createEvmTransferValueEncoder } from 'hive-keychain-commons/lib/evm/transfer-value.utils';
 import Joi from 'joi';
 import React, { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -102,8 +103,13 @@ const formatExactDecimalWithCommas = (
   return finalNumber;
 };
 
-const toDecimalString = (amount: string | number) =>
-  new Decimal(amount).toFixed();
+const { getEvmTransferUnits, getEvmTransferValueHex } =
+  createEvmTransferValueEncoder({
+    Decimal,
+    parseUnits,
+    toQuantity: ethers.toQuantity,
+  });
+export { getEvmTransferValueHex };
 
 export const getEvmTransferDisplayAmount = (
   amount: string | number,
@@ -117,11 +123,6 @@ export const getEvmTransferDisplayAmount = (
   )} ${symbol}`;
 
 const NATIVE_MAX_ESTIMATE_DEBOUNCE_MS = 350;
-
-export const getEvmTransferValueHex = (
-  amount: string | number,
-  decimals: number,
-) => ethers.toQuantity(parseUnits(toDecimalString(amount), decimals));
 
 export const getEvmTransferMaxAmount = (
   balance: string | number,
@@ -674,10 +675,7 @@ const EvmTransfer = ({
   ) => {
     const contractInterface = new ethers.Interface(Erc20Abi);
 
-    const finalAmount = parseUnits(
-      toDecimalString(amount),
-      (tokenInfo as EvmSmartContractInfoErc20).decimals,
-    );
+    const finalAmount = getEvmTransferUnits(amount, tokenInfo.decimals);
     return contractInterface.encodeFunctionData('transfer', [
       receiverAddress,
       finalAmount,

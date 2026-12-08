@@ -1,96 +1,18 @@
 import { EvmTransactionType } from '@popup/evm/interfaces/evm-transactions.interface';
-import { EvmFeeTrend } from '@popup/evm/interfaces/gas-fee.interface';
-import { EvmFormatUtils } from '@popup/evm/utils/evm-format.utils';
-import Decimal from 'decimal.js';
 import { ethers } from 'ethers';
+import type { RpcGasOracleEstimates } from 'hive-keychain-commons/lib/evm/gas-fee.interface';
+import {
+  EIP1559_TIER_SETTINGS,
+  fallbackPriorityFeeWei,
+  LEGACY_TIER_MULTIPLIERS,
+  MIN_SUGGESTED_PRIORITY_FEE_GWEI,
+} from 'hive-keychain-commons/lib/evm/rpc-gas-tiers.utils';
+import { gasFeeCalculator } from './gas-fee-calculator.utils';
 import Logger from 'src/utils/logger.utils';
 
-/** Minimum suggested priority fee in gwei for custom-chain RPC tiers. */
-const MIN_SUGGESTED_PRIORITY_FEE_GWEI = 0.001;
+export type { RpcGasOracleEstimates } from 'hive-keychain-commons/lib/evm/gas-fee.interface';
 
-const EIP1559_TIER_SETTINGS = {
-  low: {
-    baseFeeMultiplier: 1.1,
-    priorityFeeMultiplier: 0.94,
-    maxWaitTimeEstimate: 60_000,
-  },
-  medium: {
-    baseFeeMultiplier: 1.2,
-    priorityFeeMultiplier: 0.97,
-    maxWaitTimeEstimate: 30_000,
-  },
-  high: {
-    baseFeeMultiplier: 1.25,
-    priorityFeeMultiplier: 0.98,
-    maxWaitTimeEstimate: 15_000,
-  },
-} as const;
-
-const LEGACY_TIER_MULTIPLIERS = {
-  low: 0.9,
-  medium: 1.0,
-  high: 1.1,
-} as const;
-
-export interface RpcGasOracleEstimates {
-  low: RpcGasTierEstimate;
-  medium: RpcGasTierEstimate;
-  high: RpcGasTierEstimate;
-  minGasPrice?: string | null;
-  estimatedBaseFee: string | null;
-  latestPriorityFeeRange: [string, string];
-  historicalPriorityFeeRange: [string, string];
-  historicalBaseFeeRange: [string, string];
-  baseFeeTrend: EvmFeeTrend;
-  priorityFeeTrend: EvmFeeTrend;
-}
-
-interface RpcGasTierEstimate {
-  suggestedMaxPriorityFeePerGas: string;
-  suggestedMaxFeePerGas: string;
-  maxWaitTimeEstimate: number;
-}
-
-const toGweiString = (wei: bigint): string => {
-  return EvmFormatUtils.weiToGwei(new Decimal(Number(wei))).toString();
-};
-
-const applyMinPriorityFeeGwei = (priorityGwei: Decimal): Decimal => {
-  return Decimal.max(priorityGwei, MIN_SUGGESTED_PRIORITY_FEE_GWEI);
-};
-
-const buildEip1559Tier = (
-  tier: keyof typeof EIP1559_TIER_SETTINGS,
-  baseFeeGwei: Decimal,
-  priorityFeeGwei: Decimal,
-): RpcGasTierEstimate => {
-  const settings = EIP1559_TIER_SETTINGS[tier];
-  const adjustedBase = baseFeeGwei.mul(settings.baseFeeMultiplier);
-  const adjustedPriority = applyMinPriorityFeeGwei(
-    priorityFeeGwei.mul(settings.priorityFeeMultiplier),
-  );
-  const suggestedMaxFeePerGas = adjustedBase.add(adjustedPriority);
-
-  return {
-    suggestedMaxPriorityFeePerGas: adjustedPriority.toString(),
-    suggestedMaxFeePerGas: suggestedMaxFeePerGas.toString(),
-    maxWaitTimeEstimate: settings.maxWaitTimeEstimate,
-  };
-};
-
-const buildLegacyTier = (
-  tier: keyof typeof LEGACY_TIER_MULTIPLIERS,
-  gasPriceGwei: Decimal,
-): RpcGasTierEstimate => {
-  const adjustedGasPrice = gasPriceGwei.mul(LEGACY_TIER_MULTIPLIERS[tier]);
-  const gasPriceString = adjustedGasPrice.toString();
-
-  return {
-    suggestedMaxPriorityFeePerGas: '0',
-    suggestedMaxFeePerGas: gasPriceString,
-    maxWaitTimeEstimate: EIP1559_TIER_SETTINGS[tier].maxWaitTimeEstimate,
-  };
-};
+const tiers = gasFeeCalculator.rpcTiers;
 
 const getMaxPriorityFeePerGasWei = async (
   provider: ethers.JsonRpcApiProvider,
@@ -105,11 +27,7 @@ const getMaxPriorityFeePerGasWei = async (
     // Fall through to gas price fraction.
   }
 
-  if (gasPriceWei != null && gasPriceWei > BigInt(0)) {
-    return gasPriceWei / BigInt(10);
-  }
-
-  return BigInt(0);
+  return fallbackPriorityFeeWei(gasPriceWei);
 };
 
 const fetchEip1559Tiers = async (
@@ -120,37 +38,13 @@ const fetchEip1559Tiers = async (
     return null;
   }
 
-  const baseFeeGwei = new Decimal(toGweiString(block.baseFeePerGas));
   const feeData = await provider.getFeeData();
   const gasPriceWei = feeData.gasPrice ?? undefined;
   const priorityFeeWei = await getMaxPriorityFeePerGasWei(
     provider,
     gasPriceWei,
   );
-  const priorityFeeGwei = applyMinPriorityFeeGwei(
-    new Decimal(toGweiString(priorityFeeWei)),
-  );
-
-  const low = buildEip1559Tier('low', baseFeeGwei, priorityFeeGwei);
-  const medium = buildEip1559Tier('medium', baseFeeGwei, priorityFeeGwei);
-  const high = buildEip1559Tier('high', baseFeeGwei, priorityFeeGwei);
-
-  const priorityMin = priorityFeeGwei.mul(0.8).toString();
-  const priorityMax = priorityFeeGwei.mul(1.2).toString();
-  const baseMin = baseFeeGwei.mul(0.9).toString();
-  const baseMax = baseFeeGwei.mul(1.1).toString();
-
-  return {
-    low,
-    medium,
-    high,
-    estimatedBaseFee: baseFeeGwei.toString(),
-    latestPriorityFeeRange: [priorityMin, priorityMax],
-    historicalPriorityFeeRange: [priorityMin, priorityMax],
-    historicalBaseFeeRange: [baseMin, baseMax],
-    baseFeeTrend: EvmFeeTrend.UP,
-    priorityFeeTrend: EvmFeeTrend.DOWN,
-  };
+  return tiers.fromBaseFee(block.baseFeePerGas, priorityFeeWei);
 };
 
 const fetchLegacyTiers = async (
@@ -162,26 +56,7 @@ const fetchLegacyTiers = async (
     return null;
   }
 
-  const gasPriceGwei = new Decimal(toGweiString(gasPriceWei));
-  const low = buildLegacyTier('low', gasPriceGwei);
-  const medium = buildLegacyTier('medium', gasPriceGwei);
-  const high = buildLegacyTier('high', gasPriceGwei);
-
-  const gasPriceString = gasPriceGwei.toString();
-  const gasPriceMin = gasPriceGwei.mul(0.9).toString();
-  const gasPriceMax = gasPriceGwei.mul(1.1).toString();
-
-  return {
-    low,
-    medium,
-    high,
-    estimatedBaseFee: gasPriceString,
-    latestPriorityFeeRange: ['0', '0'],
-    historicalPriorityFeeRange: ['0', '0'],
-    historicalBaseFeeRange: [gasPriceMin, gasPriceMax],
-    baseFeeTrend: EvmFeeTrend.UP,
-    priorityFeeTrend: EvmFeeTrend.DOWN,
-  };
+  return tiers.fromGasPrice(gasPriceWei);
 };
 
 const fetchTiers = async (

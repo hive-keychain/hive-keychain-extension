@@ -13,7 +13,11 @@ import ButtonComponent, {
 import { CheckboxPanelComponent } from 'src/common-ui/checkbox/checkbox-panel/checkbox-panel.component';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-export const QR_CONTENT_PREFIX = 'keychain://add_accounts=';
+import {
+  HIVE_ACCOUNT_QR_PREFIX,
+  buildHiveAccountQrPages,
+} from 'hive-keychain-commons/lib/hive/hive-account-qr.utils';
+export const QR_CONTENT_PREFIX = HIVE_ACCOUNT_QR_PREFIX;
 
 const ExportedAccountsQR = ({
   setTitleContainerProperties,
@@ -61,23 +65,14 @@ const ExportedAccountsQR = ({
   }, [pageIndex, accountsDataQR]);
 
   const exportAllAccountsQR = () => {
-    let tempAccountsDataQR: {
-      data: LocalAccount[];
-      index: number;
-      total: number;
-    }[] = [];
-    let index = 0;
-    for (let i = 0; i < localAccounts.length; i += 2) {
-      index++;
-      const tempLocalAccountsChunk = [...localAccounts].splice(i, 2);
-      tempAccountsDataQR.push({
-        data: tempLocalAccountsChunk.map((t) =>
-          AccountUtils.generateQRCode(t, false),
+    const tempAccountsDataQR = buildHiveAccountQrPages(localAccounts).map(
+      (page) => ({
+        ...page,
+        data: page.data.map((account) =>
+          AccountUtils.generateQRCode(account, false),
         ),
-        index,
-        total: Math.ceil(localAccounts.length / 2),
-      });
-    }
+      }),
+    );
     setaccountsDataQR(tempAccountsDataQR);
   };
 

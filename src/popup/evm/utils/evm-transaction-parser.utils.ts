@@ -31,6 +31,12 @@ import { createGroupedSecurityWarning } from '@popup/evm/utils/evm-grouped-secur
 import { EvmVerificationUtils } from '@popup/evm/utils/evm-verification.utils';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { ethers, Interface, Result } from 'ethers';
+import { findAbiJsonBySelector } from 'hive-keychain-commons/lib/evm/abi-selector.utils';
+import {
+  getErc20DecodedFieldName,
+  isErc20TransferAmountArg,
+  isErc20TransferRecipientArg,
+} from 'hive-keychain-commons/lib/evm/erc20-review-fields.utils';
 import Logger from 'src/utils/logger.utils';
 
 const recipientInputNameList = [
@@ -44,68 +50,6 @@ const recipientInputNameList = [
   'dst',
 ];
 const amountInputNameList = ['amount', 'value', '_value', 'wad'];
-
-/** Includes Maker/DAI-style `dst` / `wad` / `src` names from verified contract ABIs. */
-const erc20TransferRecipientArgNames = ['recipient', 'to', '_to', 'dst'];
-const erc20TransferAmountArgNames = ['amount', 'value', '_value', 'wad'];
-const erc20TransferFromSenderArgNames = ['sender', 'from', 'src', '_from'];
-const erc20ApproveSpenderArgNames = ['spender', '_spender', 'usr', 'guy'];
-const erc20ApproveAmountArgNames = ['amount', 'value', '_value', 'wad'];
-
-const isErc20TransferRecipientArg = (
-  methodName: string,
-  inputName: string,
-): boolean =>
-  methodName === 'transfer' &&
-  erc20TransferRecipientArgNames.includes(inputName.toLowerCase());
-
-const isErc20TransferAmountArg = (
-  methodName: string,
-  inputName: string,
-): boolean =>
-  methodName === 'transfer' &&
-  erc20TransferAmountArgNames.includes(inputName.toLowerCase());
-
-const getErc20DecodedFieldName = (
-  methodName: string,
-  inputName: string,
-): string | undefined => {
-  const normalizedMethodName = methodName.toLowerCase();
-  const normalizedInputName = inputName.toLowerCase();
-
-  if (normalizedMethodName === 'transfer') {
-    if (isErc20TransferRecipientArg(methodName, inputName)) {
-      return 'evm_operation_to';
-    }
-    if (isErc20TransferAmountArg(methodName, inputName)) {
-      return 'evm_operation_amount';
-    }
-    return undefined;
-  }
-
-  if (normalizedMethodName === 'transferfrom') {
-    if (erc20TransferFromSenderArgNames.includes(normalizedInputName)) {
-      return 'evm_operation_from';
-    }
-    if (erc20TransferRecipientArgNames.includes(normalizedInputName)) {
-      return 'evm_operation_to';
-    }
-    if (erc20TransferAmountArgNames.includes(normalizedInputName)) {
-      return 'evm_operation_amount';
-    }
-  }
-
-  if (normalizedMethodName === 'approve') {
-    if (erc20ApproveSpenderArgNames.includes(normalizedInputName)) {
-      return 'evm_operation_spender';
-    }
-    if (erc20ApproveAmountArgNames.includes(normalizedInputName)) {
-      return 'evm_operation_amount';
-    }
-  }
-
-  return undefined;
-};
 
 const resolveErc20TransferFromDecodedArgs = (
   methodName: string,
@@ -1071,30 +1015,8 @@ const verifyTransactionInformation = async (
  * Resolves bundled ABI from `AbiList` by matching the 4-byte selector to a
  * known function fragment. No external signature registry.
  */
-const findAbiFromDataBySelector = (data: string): string | undefined => {
-  if (!data || data.length < 10) {
-    return undefined;
-  }
-  const selector = data.slice(0, 10);
-  for (const entry of AbiList) {
-    try {
-      const iface = new Interface(entry.abi as any);
-      let fn;
-      try {
-        fn = iface.getFunction(selector);
-      } catch {
-        continue;
-      }
-      if (fn == null) {
-        continue;
-      }
-      return JSON.stringify(entry.abi);
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
-};
+const findAbiFromDataBySelector = (data: string): string | undefined =>
+  findAbiJsonBySelector(data, AbiList, Interface);
 
 const findAbiFromData = async (
   data: string,

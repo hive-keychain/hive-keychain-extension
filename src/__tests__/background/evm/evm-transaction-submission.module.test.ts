@@ -128,11 +128,18 @@ it('persists every signed call before broadcasting in request order without wait
   });
 });
 
-it('recovers an interrupted broadcast using the same signed bytes and nonce', async () => {
+it.each([
+  ['timeout', { code: 'TIMEOUT' }],
+  ['nonce too low', { code: 'NONCE_EXPIRED' }],
+  ['already known', { error: { message: 'already known' } }],
+])('replays identical bytes after an ambiguous %s result', async (_label, error) => {
   const batch = await commitBatch();
-  provider.broadcastTransaction.mockRejectedValueOnce(new Error('timeout'));
+  provider.broadcastTransaction.mockRejectedValueOnce(error);
   await Submissions.reconcile();
   expect(provider.broadcastTransaction).toHaveBeenCalledTimes(1);
+  await expect(Submissions.reserve(wallet.address, '1', 1)).rejects.toMatchObject({
+    code: -32002,
+  });
   await Submissions.reconcile();
   expect(provider.broadcastTransaction.mock.calls.map(([raw]) => raw)).toEqual([
     batch.raw[0],
@@ -208,11 +215,15 @@ it.each([
   },
 );
 
-it('stops the unbroadcast suffix on definitive failure and reports offchain failure', async () => {
+it.each([
+  { code: 'INSUFFICIENT_FUNDS' },
+  { code: 'INVALID_ARGUMENT' },
+  { code: 'CALL_EXCEPTION' },
+  { code: 'REPLACEMENT_UNDERPRICED' },
+  { error: { message: 'transaction gas price below minimum' } },
+])('stops the unbroadcast suffix on definitive rejection %j', async (error) => {
   await commitBatch();
-  provider.broadcastTransaction.mockRejectedValue({
-    code: 'INSUFFICIENT_FUNDS',
-  });
+  provider.broadcastTransaction.mockRejectedValue(error);
   await Submissions.reconcile();
   await Submissions.reconcile();
   expect(provider.broadcastTransaction).toHaveBeenCalledTimes(1);
@@ -264,6 +275,31 @@ it('rejects signed calls that do not match the reserved nonce', async () => {
   ).rejects.toMatchObject({ code: -32602 });
   expect(provider.broadcastTransaction).not.toHaveBeenCalled();
 });
+
+it.each(['sender', 'chain', 'nonce', 'unsigned'])(
+  'does not partially commit when the second call has the wrong %s',
+  async (mismatch) => {
+    const reservation = await Submissions.reserve(wallet.address, '1', 2);
+    const signer = mismatch === 'sender'
+      ? new ethers.Wallet('0x' + '02'.repeat(32))
+      : wallet;
+    const tx = {
+      chainId: mismatch === 'chain' ? 2 : 1,
+      nonce: mismatch === 'nonce' ? 0 : 1,
+      to: wallet.address,
+      gasPrice: 10,
+      gasLimit: 21000,
+      type: 0,
+    };
+    const second = mismatch === 'unsigned'
+      ? ethers.Transaction.from(tx).unsignedSerialized
+      : await signer.signTransaction(tx);
+    await expect(Submissions.commit(reservation.token, [await sign(0), second]))
+      .rejects.toMatchObject({ code: -32602 });
+    expect(records[0].transactions).toBeUndefined();
+    expect(provider.broadcastTransaction).not.toHaveBeenCalled();
+  },
+);
 
 it('releases unsigned reservations without ever broadcasting', async () => {
   const reservation = await Submissions.reserve(wallet.address, '0x1', 1);
@@ -339,3 +375,61 @@ it('unblocks the next nonce after a committed speed-up nonce was already consume
     Submissions.reserve(wallet.address, '0x1', 1),
   ).resolves.toMatchObject({ nonce: 1 });
 });
+
+it.each<{ label: string; change: ethers.TransactionRequest }>([
+  { label: 'destination', change: { to: ethers.ZeroAddress } },
+  { label: 'value', change: { value: 2 } },
+  { label: 'data', change: { data: '0x1234' } },
+])('never replays a superseded batch call, and a mined change of $label is not a speed-up', async ({ change }) => {
+  const batch = await commitBatch();
+  await Submissions.markBroadcast(batch.token);
+  const reservation = await Submissions.reserve(wallet.address, '1', 1, 1);
+  const raw = await wallet.signTransaction({
+    chainId: 1, nonce: 1, to: wallet.address, value: 1, gasLimit: 21000,
+    gasPrice: 20, type: 0, ...change,
+  });
+  const hash = ethers.Transaction.from(raw).hash!;
+  await Submissions.commit(reservation.token, [raw]);
+  provider.getTransactionReceipt.mockImplementation(async (id) =>
+    id === batch.hashes[0] ? receipt(id, 1) : null,
+  );
+  await Submissions.reconcile();
+  expect(provider.broadcastTransaction.mock.calls).toEqual([[raw]]);
+
+  provider.getTransactionCount.mockResolvedValue(2);
+  provider.getTransactionReceipt.mockImplementation(async (id) =>
+    id === hash ? receipt(id, 1) : null,
+  );
+  await Submissions.reconcile();
+  expect(await Submissions.getStatus('batch', origin)).toMatchObject({
+    status: 600, receipts: [{ transactionHash: batch.hashes[0] }],
+  });
+});
+
+it.each(['sender', 'chain'])(
+  'does not use a same-nonce receipt from another %s to resolve an interrupted call',
+  async (scope) => {
+    const original = await commitBatch('batch', 1);
+    const signer = scope === 'sender'
+      ? new ethers.Wallet('0x' + '02'.repeat(32))
+      : wallet;
+    const chainId = scope === 'chain' ? 2 : 1;
+    const other = await Submissions.reserve(signer.address, String(chainId), 1);
+    const raw = await signer.signTransaction({
+      chainId, nonce: 0, to: wallet.address, value: 1, gasLimit: 21000,
+      gasPrice: 10, type: 0,
+    });
+    await Submissions.commit(other.token, [raw]);
+    const hash = ethers.Transaction.from(raw).hash!;
+    provider.getTransactionReceipt.mockImplementation(async (id) =>
+      id === hash ? receipt(id, 1) : null,
+    );
+    await Submissions.reconcile();
+    expect(provider.broadcastTransaction.mock.calls).toEqual([[original.raw[0]]]);
+    provider.getTransactionCount.mockResolvedValue(1);
+    await Submissions.reconcile();
+    expect(await Submissions.getStatus('batch', origin)).toMatchObject({
+      status: 100, receipts: [],
+    });
+  },
+);

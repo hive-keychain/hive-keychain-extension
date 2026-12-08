@@ -9,6 +9,21 @@ import type {
 } from '@popup/evm/interfaces/evm-tokens-history.interface';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { TransactionResponse } from 'ethers';
+import type {
+  EvmTransactionResolvedPayload as SharedResolvedPayload,
+  ProviderTransactionData as SharedProviderTransactionData,
+} from 'hive-keychain-commons/lib/evm/transaction-data.utils';
+
+export {
+  EvmTransactionResolvedStatus,
+  EvmTransactionType,
+  UNSUPPORTED_BLOB_OR_DELEGATION_TRANSACTION_MESSAGE,
+  coerceWalletTransactionType,
+  getAllTransactionTypes,
+  hasBlobOrDelegationFields,
+  hasUnsupportedTransactionPayload,
+  isBlobOrDelegationTransactionType,
+} from 'hive-keychain-commons/lib/evm/transaction-data.utils';
 
 export interface CanceledTransactionData {
   amount: number;
@@ -23,101 +38,8 @@ export interface UserCanceledTransactions {
   };
 }
 
-export enum EvmTransactionType {
-  LEGACY = '0x0',
-  EIP_155 = '0x1',
-  EIP_1559 = '0x2',
-  EIP_4844 = '0x3',
-  EIP_7702 = '0x4',
-}
-
-export const UNSUPPORTED_BLOB_OR_DELEGATION_TRANSACTION_MESSAGE =
-  'Keychain does not support EIP-4844 or EIP-7702 transactions';
-
-const BLOB_OR_DELEGATION_FIELDS = [
-  'authorizationList',
-  'blobs',
-  'blobVersionedHashes',
-  'maxFeePerBlobGas',
-] as const;
-
-const normalizeTransactionType = (type: unknown): bigint | undefined => {
-  if (typeof type === 'number' && Number.isFinite(type)) {
-    return BigInt(type);
-  }
-  if (typeof type === 'bigint') {
-    return type;
-  }
-  if (typeof type !== 'string') {
-    return undefined;
-  }
-  const trimmed = type.trim();
-  if (!/^0x[0-9a-fA-F]+$/.test(trimmed) && !/^\d+$/.test(trimmed)) {
-    return undefined;
-  }
-  try {
-    return BigInt(trimmed);
-  } catch {
-    return undefined;
-  }
-};
-
-export const isBlobOrDelegationTransactionType = (type: unknown): boolean => {
-  const normalized = normalizeTransactionType(type);
-  return normalized === BigInt(3) || normalized === BigInt(4);
-};
-
-export const hasBlobOrDelegationFields = (transaction: unknown): boolean => {
-  if (!transaction || typeof transaction !== 'object') {
-    return false;
-  }
-  const record = transaction as Record<string, unknown>;
-  return BLOB_OR_DELEGATION_FIELDS.some((field) => record[field] != null);
-};
-
-export const hasUnsupportedTransactionPayload = (
-  transaction: unknown,
-): boolean =>
-  hasBlobOrDelegationFields(transaction) ||
-  isBlobOrDelegationTransactionType(
-    transaction && typeof transaction === 'object'
-      ? (transaction as { type?: unknown }).type
-      : undefined,
-  );
-
-/** Wallet sends keep working when a saved chain default is still type 0x3 or 0x4. */
-export const coerceWalletTransactionType = (
-  type: EvmTransactionType,
-): EvmTransactionType =>
-  isBlobOrDelegationTransactionType(type) ? EvmTransactionType.EIP_1559 : type;
-
-export const getAllTransactionTypes = () => {
-  return Object.values(EvmTransactionType);
-};
-
-export interface ProviderTransactionData {
-  abi?: any;
-  method?: string;
-  signature?: string;
-  args?: any[];
-  to?: string;
-  from: string;
-  decodedData?: {
-    receiverAddress: string;
-    amount: number;
-  };
-  data: string;
-  type: EvmTransactionType;
-  value: string;
-  maxFeePerGas?: string;
-  maxPriorityFeePerGas?: string;
-  gasPrice?: string;
-  gasLimit?: number;
-  accessList?: any[];
-  nonce?: number;
-  chain?: EvmChain;
-  // smartContract?: string;
-}
+export interface ProviderTransactionData
+  extends SharedProviderTransactionData<EvmChain> {}
 
 export enum EvmTransactionWarningLevel {
   HIGH = 'high',
@@ -285,20 +207,5 @@ export interface EvmTransactionDisplayContext {
   timestamp?: number;
 }
 
-export enum EvmTransactionResolvedStatus {
-  SUCCESS = 'success',
-  FAILED = 'failed',
-  REVERTED = 'reverted',
-  CANCELED = 'canceled',
-}
-
-export interface EvmTransactionResolvedPayload {
-  chainId: string;
-  from: string;
-  hash: string;
-  status: EvmTransactionResolvedStatus;
-  transactionResponseParams?: any;
-  transactionReceiptParams?: any;
-  displayItem?: EvmUserHistoryItem;
-  errorMessage?: string;
-}
+export interface EvmTransactionResolvedPayload
+  extends SharedResolvedPayload<EvmUserHistoryItem> {}

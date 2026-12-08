@@ -111,6 +111,8 @@ const config = {
       process: require.resolve('process/browser'),
     },
     plugins: [new TsconfigPathsPlugin({ configFile: './tsconfig.json' })],
+    symlinks: false,
+
   },
   plugins: [
     new CopyPlugin({

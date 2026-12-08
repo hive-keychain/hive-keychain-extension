@@ -18,6 +18,14 @@ import {
   TransactionResponse,
   Wallet,
 } from 'ethers';
+import { createSigningMessageUtils } from 'hive-keychain-commons/lib/evm/signing-message.utils';
+import { getTypedDataMessage } from 'hive-keychain-commons/lib/evm/typed-data-message.utils';
+
+const { getMessageHex } = createSigningMessageUtils({
+  isHexString: ethers.isHexString,
+  hexlify: ethers.hexlify,
+  toUtf8Bytes: ethers.toUtf8Bytes,
+});
 
 const addHexPrefix = (value: string) =>
   value.startsWith('0x') ? value : `0x${value}`;
@@ -89,14 +97,6 @@ const isLedgerWallet = (wallet: EvmWallet): wallet is EvmLedgerWallet => {
 
 const getWalletAddress = (wallet: EvmWallet) => wallet.address;
 
-const getMessageHex = (message: string) => {
-  if (ethers.isHexString(message)) {
-    return message.replace(/^0x/, '');
-  }
-
-  return ethers.hexlify(ethers.toUtf8Bytes(message)).replace(/^0x/, '');
-};
-
 const getPrivateKey = (wallet: EvmWallet) => {
   if (isLedgerWallet(wallet)) {
     throw new Error('Ledger wallet does not expose a private key');
@@ -118,10 +118,6 @@ const signMessage = async (wallet: EvmWallet, message: string) => {
     privateKey: Buffer.from(getPrivateKey(wallet).substring(2), 'hex'),
     data: message,
   });
-};
-
-const getTypedDataMessage = (message: string | object) => {
-  return typeof message === 'string' ? JSON.parse(message) : message;
 };
 
 const getLedgerTransactionData = (data: TransactionRequest['data']) => {

@@ -17,6 +17,7 @@ import { AccountValueType } from '@reference-data/account-value-type.enum';
 import { EXPORTABLE_SETTINGS_KEYS } from '@reference-data/exportable-settings.list';
 import { VaultKey } from '@reference-data/vault-message-key.enum';
 import { isWif } from 'hive-keychain-commons';
+import { getHiveHoldingsUsd } from 'hive-keychain-commons/lib/hive/hive-valuation.utils';
 import Config from 'src/config';
 import { Accounts } from 'src/interfaces/accounts.interface';
 import { ActiveAccount, RC } from 'src/interfaces/active-account.interface';
@@ -514,19 +515,19 @@ const getAccountValue = (
     (acc, curr) => acc + curr.usdValue,
     0,
   );
-  const totalLockedValueInHiveMarket =
-    hiveMarketLockedOpenOrdersValues.hbd * prices.hive_dollar.usd +
-    hiveMarketLockedOpenOrdersValues.hive * prices.hive.usd;
-  const dollarValue =
-    (parseFloat(hbd_balance as string) +
-      parseFloat(savings_hbd_balance as string)) *
-      prices.hive_dollar.usd +
-    (FormatUtils.toHP(vesting_shares as string, props) +
-      parseFloat(balance as string) +
-      parseFloat(savings_balance as string)) *
-      prices.hive.usd +
-    layerTwoTokensTotalValue +
-    totalLockedValueInHiveMarket;
+  const dollarValue = getHiveHoldingsUsd({
+    hive: parseFloat(balance as string),
+    hbd: parseFloat(hbd_balance as string),
+    savingsHive: parseFloat(savings_balance as string),
+    savingsHbd: parseFloat(savings_hbd_balance as string),
+    hivePower: FormatUtils.toHP(vesting_shares as string, props),
+    layerTwoUsd: layerTwoTokensTotalValue,
+    lockedHive: hiveMarketLockedOpenOrdersValues.hive,
+    lockedHbd: hiveMarketLockedOpenOrdersValues.hbd,
+    hiveUsd: prices.hive.usd,
+    hbdUsd: prices.hive_dollar.usd,
+  });
+  if (dollarValue == null) return 0;
   const value =
     accountValueType === AccountValueType.DOLLARS
       ? dollarValue

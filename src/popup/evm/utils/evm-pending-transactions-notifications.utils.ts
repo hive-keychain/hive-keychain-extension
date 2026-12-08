@@ -8,19 +8,25 @@ import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { Provider, TransactionReceipt, TransactionResponse } from 'ethers';
+import {
+  getResolvedStatusFromWaitError,
+  getTransactionNotificationId as buildTransactionNotificationId,
+  isEvmTransactionNotificationId,
+} from 'hive-keychain-commons/lib/evm/transaction-alert.utils';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import Logger from 'src/utils/logger.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-
-const NOTIFICATION_ID_PREFIX = 'evm-tx';
 
 let clickListenerRegistered = false;
 
 const getTransactionNotificationId = (
   transactionResponse: TransactionResponse,
 ) =>
-  `${NOTIFICATION_ID_PREFIX}:${transactionResponse.chainId}:${transactionResponse.hash}`;
+  buildTransactionNotificationId(
+    transactionResponse.chainId,
+    transactionResponse.hash,
+  );
 
 const waitForTransaction = async (transactionResponse: TransactionResponse) => {
   try {
@@ -43,7 +49,7 @@ const waitForTransaction = async (transactionResponse: TransactionResponse) => {
     }
   } catch (error: any) {
     Logger.error('Error in waitForTransaction', error);
-    const status = getStatusFromWaitError(error);
+    const status = getResolvedStatusFromWaitError(error);
     await resolvePendingTransaction(
       transactionResponse,
       status,
@@ -54,24 +60,6 @@ const waitForTransaction = async (transactionResponse: TransactionResponse) => {
       await createFailedNotification(transactionResponse);
     }
   }
-};
-
-const getStatusFromWaitError = (error: any): EvmTransactionResolvedStatus => {
-  if (error?.code === 'TRANSACTION_REPLACED') {
-    if (error?.reason === 'cancelled') {
-      return EvmTransactionResolvedStatus.CANCELED;
-    }
-    if (error?.receipt?.status === 0) {
-      return EvmTransactionResolvedStatus.REVERTED;
-    }
-    return EvmTransactionResolvedStatus.SUCCESS;
-  }
-
-  if (error?.receipt?.status === 0) {
-    return EvmTransactionResolvedStatus.REVERTED;
-  }
-
-  return EvmTransactionResolvedStatus.FAILED;
 };
 
 const getChainIdHex = (transactionResponse: TransactionResponse) => {
@@ -268,7 +256,7 @@ const createFailedNotification = async (
 };
 
 const onNotificationClicked = async (notificationId: string) => {
-  if (!notificationId.startsWith(`${NOTIFICATION_ID_PREFIX}:`)) {
+  if (!isEvmTransactionNotificationId(notificationId)) {
     return;
   }
   const [, rawChainId, transactionHash] = notificationId.split(':');

@@ -4,7 +4,7 @@ import {
   isEvmRpcInfrastructureFailure,
 } from '@popup/evm/utils/evm-rpc.utils';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
-import Decimal from 'decimal.js';
+import { gasFeeCalculator } from './gas-fee-calculator.utils';
 import { ethers, TransactionRequest } from 'ethers';
 import {
   createRpcFetchRequest,
@@ -15,13 +15,6 @@ import Logger from 'src/utils/logger.utils';
 
 let jsonRpcProvider: ethers.JsonRpcApiProvider;
 let chainId: EvmChain['chainId'];
-
-const SIMPLE_TRANSFER_GAS_LIMIT_BUFFER = 1.2;
-/** Protect contract calls from RPC underestimation and state changes before inclusion. */
-const CONTRACT_CALL_GAS_LIMIT_BUFFER = 1.5;
-
-const getBufferedGasLimit = (estimation: bigint, buffer: number): number =>
-  Decimal.mul(Number(estimation), buffer).ceil().toNumber();
 
 const buildRpcFailover = (chain: EvmChain): EtherJsonRpcFailoverContext => ({
   network: ethers.Network.from(Number(chain.chainId)),
@@ -108,7 +101,7 @@ const getGasLimit = async (
         data: data ?? '0x',
       });
 
-      return getBufferedGasLimit(estimation, CONTRACT_CALL_GAS_LIMIT_BUFFER);
+      return gasFeeCalculator.getBufferedGasLimit(estimation, true);
     } catch (e) {
       const tx: TransactionRequest = {
         from: fromAddress,
@@ -146,12 +139,7 @@ const getGasLimitFromRawTx = async (
   const data = typeof tx.data === 'string' ? tx.data : undefined;
   const hasContractCallData = Boolean(data && data !== '0x' && data !== '0x0');
 
-  return getBufferedGasLimit(
-    estimation,
-    hasContractCallData
-      ? CONTRACT_CALL_GAS_LIMIT_BUFFER
-      : SIMPLE_TRANSFER_GAS_LIMIT_BUFFER,
-  );
+  return gasFeeCalculator.getBufferedGasLimit(estimation, hasContractCallData);
 };
 
 const reasonIncludes = (reason: string, patterns: string[]) => {

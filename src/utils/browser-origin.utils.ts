@@ -1,21 +1,8 @@
-const getUrl = (url?: string): URL | null => {
-  if (!url) return null;
+import { createUrlOriginUtils } from 'hive-keychain-commons/lib/evm/url-origin.utils';
 
-  try {
-    const parsedUrl = new URL(url);
-    return parsedUrl.origin === 'null' ? null : parsedUrl;
-  } catch {
-    return null;
-  }
-};
+const { getOriginFromUrl, getHostnameFromUrl } = createUrlOriginUtils(URL);
 
-export const getOriginFromUrl = (url?: string): string | null => {
-  return getUrl(url)?.origin ?? null;
-};
-
-export const getHostnameFromUrl = (url?: string): string | null => {
-  return getUrl(url)?.hostname ?? null;
-};
+export { getHostnameFromUrl, getOriginFromUrl };
 
 type MessageSenderLike = Pick<chrome.runtime.MessageSender, 'tab'> & {
   origin?: string;

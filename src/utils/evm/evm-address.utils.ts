@@ -1,9 +1,4 @@
 import { ethers } from 'ethers';
+import { createEvmAddressUtils } from 'hive-keychain-commons/lib/evm/address.utils';
 
-const isValidEvmAddress = (address: unknown): address is string => {
-  return typeof address === 'string' && ethers.isAddress(address.toLowerCase());
-};
-
-export const EvmAddressUtils = {
-  isValidEvmAddress,
-};
+export const EvmAddressUtils = createEvmAddressUtils(ethers.isAddress);

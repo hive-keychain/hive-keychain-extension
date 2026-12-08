@@ -29,8 +29,18 @@ module.exports = merge(common, {
   // Default dev scripts enable this cache for faster rebuilds. Use :safe scripts if it goes stale.
   cache,
   watchOptions: {
-    ignored:
-      /node_modules|dist-dev|dist-dev-firefox|dist-prod|dist-prod-firefox|dist-beta|\.git|documentation|example/,
+    ignored: [
+      '**/node_modules/**',
+      '!**/node_modules/hive-keychain-commons/**',
+      '**/dist-dev/**',
+      '**/dist-dev-firefox/**',
+      '**/dist-prod/**',
+      '**/dist-prod-firefox/**',
+      '**/dist-beta/**',
+      '**/.git/**',
+      '**/documentation/**',
+      '**/example/**',
+    ],
   },
   output: {
     path: path.join(__dirname, '../../dist-dev-firefox'),

@@ -1,26 +1,25 @@
 import {
   DiscoveredNftsResponse,
   DiscoveredTokensResponse,
-  evmChainIdToDecimalPathSegment,
 } from '@popup/evm/utils/evm-light-node.utils';
+import {
+  normalizeDiscoveryChainKey,
+  normalizeDiscoveryWalletKey,
+  readDiscoveryCacheEntry,
+  type DiscoveryCacheEntry,
+} from 'hive-keychain-commons/lib/evm/discovery-cache-key.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
-export type EvmDiscoveryCacheEntry<T> = {
-  updatedAt: number;
-  response: T;
-};
+export type EvmDiscoveryCacheEntry<T> = DiscoveryCacheEntry<T>;
 
 type EvmDiscoveryCache<T> = Record<
   string,
   Record<string, EvmDiscoveryCacheEntry<T>>
 >;
 
-const normalizeChainKey = (chainId: string | number): string =>
-  evmChainIdToDecimalPathSegment(chainId).toLowerCase();
-
-const normalizeWalletKey = (walletAddress: string): string =>
-  walletAddress.toLowerCase();
+const normalizeChainKey = normalizeDiscoveryChainKey;
+const normalizeWalletKey = normalizeDiscoveryWalletKey;
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -60,9 +59,7 @@ const getCacheEntry = async <T>(
   walletAddress: string,
 ): Promise<EvmDiscoveryCacheEntry<T> | null> => {
   const cache = await readCache<T>(key);
-  const chainKey = normalizeChainKey(chainId);
-  const walletKey = normalizeWalletKey(walletAddress);
-  return cache[chainKey]?.[walletKey] ?? null;
+  return readDiscoveryCacheEntry(cache, chainId, walletAddress);
 };
 
 const saveDiscoveredTokens = (

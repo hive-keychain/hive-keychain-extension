@@ -11,12 +11,48 @@ import {
   PortfolioCanonicalAsset,
   PortfolioChainDisplay,
   PortfolioChainDisplayRecord,
-  PortfolioDestinationOnlyEcosystem,
-  PortfolioEcosystem,
   PortfolioMode,
 } from 'src/portfolio/portfolio-api.interface';
 import { PortfolioHiveEngineBalanceBreakdown } from 'src/portfolio/portfolio.interface';
 import { EvmAddressUtils } from 'src/utils/evm/evm-address.utils';
+import {
+  createPortfolioRecipientValidation,
+  filterActionableSwapSourceAssets as filterSharedActionableSwapSourceAssets,
+  isDestinationOnlyPortfolioEcosystem as isSharedDestinationOnlyPortfolioEcosystem,
+  isHivePortfolioEcosystem as isSharedHivePortfolioEcosystem,
+  normalizePortfolioRecipientAddress as normalizeSharedPortfolioRecipientAddress,
+  PORTFOLIO_RECIPIENT_OTHER_VALUE as SHARED_PORTFOLIO_RECIPIENT_OTHER_VALUE,
+  requiresPortfolioRecipientAddress as requiresSharedPortfolioRecipientAddress,
+  requiresPortfolioRecipientAddressForMode as requiresSharedPortfolioRecipientAddressForMode,
+  resolvePortfolioFlowAccountKindForAsset as resolveSharedPortfolioFlowAccountKindForAsset,
+  resolvePortfolioQuotePlaceholderAddress as resolveSharedPortfolioQuotePlaceholderAddress,
+  resolvePortfolioRecipientAccountKind as resolveSharedPortfolioRecipientAccountKind,
+  resolvePortfolioRecipientAddressKind as resolveSharedPortfolioRecipientAddressKind,
+  resolvePortfolioRecipientAddressLabelKey as resolveSharedPortfolioRecipientAddressLabelKey,
+  resolvePortfolioRecipientFromAsset as resolveSharedPortfolioRecipientFromAsset,
+} from 'hive-keychain-commons/lib/portfolio/portfolio-recipient.utils';
+import {
+  EVM_CHAIN_FILTER_PREFIX,
+  HIVE_CHAIN_FILTER_VALUE,
+  HIVE_ENGINE_CHAIN_FILTER_VALUE,
+  buildCanonicalAssetChainFilterValue,
+  filterCanonicalAssets as filterSharedCanonicalAssets,
+  filterToAssetsByFromAsset,
+  getCanonicalAssetChainFilterIdentity,
+  getPortfolioChainDisplayRankScore,
+  isEligibleToAssetForFromAsset,
+  isPortfolioSwapExcludedAsset,
+  isPortfolioSwapExcludedSymbol,
+  normalizePortfolioChainId as normalizeChainId,
+  resolveCanonicalAssetNetworkLabel as resolveSharedCanonicalAssetNetworkLabel,
+  resolvePortfolioChainDisplay,
+  sortCanonicalAssetsByPriceUsd,
+  sortCanonicalAssetsByRank,
+} from 'hive-keychain-commons/lib/portfolio/portfolio-asset-picker.utils';
+import {
+  getHiveEngineBalanceBreakdownItems,
+  hasHiveEngineBalanceBreakdown,
+} from 'hive-keychain-commons/lib/portfolio/hive-engine-breakdown.utils';
 import FormatUtils from 'src/utils/format.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
@@ -108,21 +144,8 @@ export type PortfolioHiveEngineBreakdownLabels = {
   undelegating: string;
 };
 
-export const hasPortfolioHiveEngineBalanceBreakdown = (
-  breakdown?: PortfolioHiveEngineBalanceBreakdown | null,
-): boolean => {
-  if (!breakdown) {
-    return false;
-  }
-
-  return (
-    breakdown.stake > 0 ||
-    breakdown.delegationsIn > 0 ||
-    breakdown.delegationsOut > 0 ||
-    breakdown.pendingUnstake > 0 ||
-    breakdown.pendingUndelegations > 0
-  );
-};
+export const hasPortfolioHiveEngineBalanceBreakdown =
+  hasHiveEngineBalanceBreakdown;
 
 export type PortfolioHiveEngineBreakdownItem = {
   key: string;
@@ -130,52 +153,8 @@ export type PortfolioHiveEngineBreakdownItem = {
   amount: number;
 };
 
-export const getPortfolioHiveEngineBalanceBreakdownItems = (
-  breakdown: PortfolioHiveEngineBalanceBreakdown,
-  labels: PortfolioHiveEngineBreakdownLabels,
-): PortfolioHiveEngineBreakdownItem[] => {
-  if (!hasPortfolioHiveEngineBalanceBreakdown(breakdown)) {
-    return [];
-  }
-
-  const items: PortfolioHiveEngineBreakdownItem[] = [
-    { key: 'liquid', label: labels.liquid, amount: breakdown.liquid },
-  ];
-
-  if (breakdown.stake > 0) {
-    items.push({ key: 'stake', label: labels.staked, amount: breakdown.stake });
-  }
-  if (breakdown.pendingUnstake > 0) {
-    items.push({
-      key: 'pendingUnstake',
-      label: labels.unstaking,
-      amount: breakdown.pendingUnstake,
-    });
-  }
-  if (breakdown.delegationsIn > 0) {
-    items.push({
-      key: 'delegationsIn',
-      label: labels.delegatedIn,
-      amount: breakdown.delegationsIn,
-    });
-  }
-  if (breakdown.delegationsOut > 0) {
-    items.push({
-      key: 'delegationsOut',
-      label: labels.delegatedOut,
-      amount: breakdown.delegationsOut,
-    });
-  }
-  if (breakdown.pendingUndelegations > 0) {
-    items.push({
-      key: 'pendingUndelegations',
-      label: labels.undelegating,
-      amount: breakdown.pendingUndelegations,
-    });
-  }
-
-  return items;
-};
+export const getPortfolioHiveEngineBalanceBreakdownItems =
+  getHiveEngineBalanceBreakdownItems;
 
 export const formatPortfolioHiveEngineBalanceBreakdown = (
   breakdown: PortfolioHiveEngineBalanceBreakdown,
@@ -351,19 +330,6 @@ export const resolvePortfolioQuoteFromAmountDecimals = (options: {
   return getContractAddressFromAssetId(asset.assetId)
     ? FALLBACK_TOKEN_DECIMALS
     : EVM_NATIVE_TOKEN_DECIMALS;
-};
-
-const normalizeChainId = (chainId: string | null | undefined): string | null => {
-  if (!chainId) {
-    return null;
-  }
-
-  const trimmed = chainId.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  return evmChainIdToDecimalPathSegment(trimmed);
 };
 
 const chainIdsMatch = (
@@ -763,94 +729,6 @@ const normalizeChainReference = (
   return trimmed ? trimmed.toLowerCase() : null;
 };
 
-const HIVE_CHAIN_FILTER_VALUE = 'hive';
-const HIVE_ENGINE_CHAIN_FILTER_VALUE = 'hive_engine';
-const EVM_CHAIN_FILTER_PREFIX = 'evm:';
-
-const portfolioChainsByNormalizedId = new WeakMap<
-  PortfolioChainDisplayRecord,
-  Map<string, PortfolioChainDisplay>
->();
-
-/**
- * First chain.id wins, matching the previous full scan. Record-key lookup
- * still happens before this map.
- */
-const getPortfolioChainsByNormalizedId = (
-  portfolioChains: PortfolioChainDisplayRecord,
-): Map<string, PortfolioChainDisplay> => {
-  const cached = portfolioChainsByNormalizedId.get(portfolioChains);
-  if (cached) {
-    return cached;
-  }
-
-  const chainsById = new Map<string, PortfolioChainDisplay>();
-  for (const chain of Object.values(portfolioChains)) {
-    const normalizedId = chain.id.toLowerCase();
-    if (!chainsById.has(normalizedId)) {
-      chainsById.set(normalizedId, chain);
-    }
-  }
-
-  portfolioChainsByNormalizedId.set(portfolioChains, chainsById);
-  return chainsById;
-};
-
-const resolvePortfolioChainDisplay = (
-  chainId: string | null | undefined,
-  portfolioChains: PortfolioChainDisplayRecord = {},
-): PortfolioChainDisplay | undefined => {
-  if (!chainId) {
-    return undefined;
-  }
-
-  const directMatch =
-    portfolioChains[chainId] ?? portfolioChains[chainId.toLowerCase()];
-  if (directMatch) {
-    return directMatch;
-  }
-
-  const normalizedChainId = normalizeChainReference(chainId);
-  if (!normalizedChainId) {
-    return undefined;
-  }
-
-  return getPortfolioChainsByNormalizedId(portfolioChains).get(
-    normalizedChainId,
-  );
-};
-
-const getPortfolioChainDisplayRankScore = (
-  chain: PortfolioChainDisplay | undefined,
-): number =>
-  typeof chain?.rankScore === 'number' && Number.isFinite(chain.rankScore)
-    ? chain.rankScore
-    : 0;
-
-const getCanonicalAssetChainRankScore = (
-  asset: PortfolioCanonicalAsset,
-  portfolioChains: PortfolioChainDisplayRecord = {},
-): number => {
-  if (asset.ecosystem === 'hive') {
-    return getPortfolioChainDisplayRankScore(
-      resolvePortfolioChainDisplay(HIVE_CHAIN_FILTER_VALUE, portfolioChains),
-    );
-  }
-
-  if (asset.ecosystem === 'hive_engine') {
-    return getPortfolioChainDisplayRankScore(
-      resolvePortfolioChainDisplay(
-        HIVE_ENGINE_CHAIN_FILTER_VALUE,
-        portfolioChains,
-      ),
-    );
-  }
-
-  return getPortfolioChainDisplayRankScore(
-    resolvePortfolioChainDisplay(asset.chainId, portfolioChains),
-  );
-};
-
 export const resolveEvmChainForChainReference = (
   chainReference: string | null | undefined,
   chains: EvmChain[],
@@ -918,15 +796,6 @@ export const resolvePortfolioRowToCanonicalAssetId = (
   resolvePortfolioRowToCanonicalAsset(row, assets, chains, portfolioChains)
     ?.assetId;
 
-export const isPortfolioSwapExcludedSymbol = (symbol: string): boolean =>
-  HIVE_SWAP_EXCLUDED_SYMBOLS.has(symbol.toUpperCase());
-
-export const isPortfolioSwapExcludedAsset = (
-  asset: PortfolioCanonicalAsset,
-): boolean =>
-  asset.ecosystem === 'hive' &&
-  isPortfolioSwapExcludedSymbol(asset.symbol);
-
 export const buildPortfolioFromSelectOptions = (
   rows: PortfolioFlowRow[],
   options: { retainedRowKey?: string } = {},
@@ -955,38 +824,10 @@ export const resolveCanonicalAssetNetworkLabel = (
   asset: PortfolioCanonicalAsset,
   chains: EvmChain[] = [],
   portfolioChains: PortfolioChainDisplayRecord = {},
-): string => {
-  if (asset.ecosystem === 'hive') {
-    return 'Hive';
-  }
-
-  if (asset.ecosystem === 'hive_engine') {
-    return 'Hive Engine';
-  }
-
-  const portfolioChain = resolvePortfolioChainDisplay(
-    asset.chainId,
-    portfolioChains,
+): string =>
+  resolveSharedCanonicalAssetNetworkLabel(asset, portfolioChains, (chainId) =>
+    resolveEvmChainForChainReference(chainId, chains)?.name ?? null,
   );
-  if (portfolioChain?.name) {
-    return portfolioChain.name;
-  }
-
-  if (isDestinationOnlyPortfolioEcosystem(asset.ecosystem)) {
-    if (asset.chainId) {
-      return asset.chainId.charAt(0).toUpperCase() + asset.chainId.slice(1);
-    }
-
-    return asset.name || asset.symbol;
-  }
-
-  const chain = resolveEvmChainForChainReference(asset.chainId, chains);
-  if (chain) {
-    return chain.name;
-  }
-
-  return asset.chainId ?? '';
-};
 
 export const resolveCanonicalAssetNetworkLogoUrl = (
   asset: PortfolioCanonicalAsset,
@@ -1034,56 +875,6 @@ export type PortfolioAssetChainFilterOption = {
 
 const HIVE_CHAIN_LOGO = '/assets/images/wallet/hive-logo.svg';
 const HIVE_ENGINE_CHAIN_LOGO = '/assets/images/wallet/hive-engine.svg';
-
-export const buildCanonicalAssetChainFilterValue = (
-  asset: PortfolioCanonicalAsset,
-): string | null => {
-  if (asset.ecosystem === 'hive') {
-    return HIVE_CHAIN_FILTER_VALUE;
-  }
-
-  if (asset.ecosystem === 'hive_engine') {
-    return HIVE_ENGINE_CHAIN_FILTER_VALUE;
-  }
-
-  if (isDestinationOnlyPortfolioEcosystem(asset.ecosystem)) {
-    const chainId = asset.chainId?.trim().toLowerCase();
-    if (!chainId) {
-      return null;
-    }
-
-    return `${asset.ecosystem}:${chainId}`;
-  }
-
-  const normalizedChainId = normalizeChainId(asset.chainId);
-  if (!normalizedChainId) {
-    return null;
-  }
-
-  return `${EVM_CHAIN_FILTER_PREFIX}${normalizedChainId}`;
-};
-
-/**
- * Identity used to collapse filter options that point at the same network under
- * different ecosystems (e.g. `evm:solana` vs `svm:solana` from mis-tagged API assets).
- */
-const getCanonicalAssetChainFilterIdentity = (
-  filterValue: string,
-): string => {
-  if (
-    filterValue === HIVE_CHAIN_FILTER_VALUE ||
-    filterValue === HIVE_ENGINE_CHAIN_FILTER_VALUE
-  ) {
-    return filterValue;
-  }
-
-  const separatorIndex = filterValue.indexOf(':');
-  if (separatorIndex === -1) {
-    return filterValue;
-  }
-
-  return filterValue.slice(separatorIndex + 1);
-};
 
 const isDestinationOnlyChainFilterValue = (filterValue: string): boolean =>
   filterValue.startsWith('utxo:') ||
@@ -1276,292 +1067,6 @@ export const buildQuickPortfolioChainFilterOptions = (
   return [...pinned, ...remainder].slice(0, maxCount);
 };
 
-const getCanonicalAssetTextMatchRank = (
-  text: string,
-  normalizedFilter: string,
-  baseRank: number,
-): number => {
-  const normalizedText = text.toLowerCase();
-  if (normalizedText === normalizedFilter) {
-    return baseRank;
-  }
-
-  if (normalizedText.startsWith(normalizedFilter)) {
-    return baseRank + 1;
-  }
-
-  if (normalizedText.includes(normalizedFilter)) {
-    return baseRank + 2;
-  }
-
-  return Number.POSITIVE_INFINITY;
-};
-
-type CanonicalAssetTextFilterContext = {
-  chains?: EvmChain[];
-  portfolioChains?: PortfolioChainDisplayRecord;
-};
-
-const getCanonicalAssetNetworkTextFilterRank = (
-  asset: PortfolioCanonicalAsset,
-  normalizedFilter: string,
-  context: CanonicalAssetTextFilterContext,
-): number => {
-  const networkLabel = resolveCanonicalAssetNetworkLabel(
-    asset,
-    context.chains ?? [],
-    context.portfolioChains ?? {},
-  );
-
-  return getCanonicalAssetTextMatchRank(networkLabel, normalizedFilter, 6);
-};
-
-const getCanonicalAssetTextFilterRank = (
-  asset: PortfolioCanonicalAsset,
-  filter: string,
-  context: CanonicalAssetTextFilterContext = {},
-): number => {
-  const normalizedFilter = filter.trim().toLowerCase();
-  if (!normalizedFilter) {
-    return 0;
-  }
-
-  return Math.min(
-    getCanonicalAssetTextMatchRank(asset.symbol, normalizedFilter, 0),
-    getCanonicalAssetTextMatchRank(asset.name, normalizedFilter, 3),
-    getCanonicalAssetNetworkTextFilterRank(asset, normalizedFilter, context),
-  );
-};
-
-const getCanonicalAssetPriceUsd = (asset: PortfolioCanonicalAsset): number =>
-  typeof asset.priceUsd === 'number' && Number.isFinite(asset.priceUsd)
-    ? asset.priceUsd
-    : 0;
-
-const getCanonicalAssetRankScore = (asset: PortfolioCanonicalAsset): number =>
-  typeof asset.rankScore === 'number' && Number.isFinite(asset.rankScore)
-    ? asset.rankScore
-    : 0;
-
-const compareCanonicalAssetsByPriceUsd = (
-  left: PortfolioCanonicalAsset,
-  right: PortfolioCanonicalAsset,
-): number => {
-  const priceDiff =
-    getCanonicalAssetPriceUsd(right) - getCanonicalAssetPriceUsd(left);
-  if (priceDiff !== 0) {
-    return priceDiff;
-  }
-
-  return left.symbol.localeCompare(right.symbol);
-};
-
-const compareCanonicalAssetsByRank = (
-  left: PortfolioCanonicalAsset,
-  right: PortfolioCanonicalAsset,
-  portfolioChains: PortfolioChainDisplayRecord = {},
-): number => {
-  const rankDiff =
-    getCanonicalAssetRankScore(right) - getCanonicalAssetRankScore(left);
-  if (rankDiff !== 0) {
-    return rankDiff;
-  }
-
-  const chainRankDiff =
-    getCanonicalAssetChainRankScore(right, portfolioChains) -
-    getCanonicalAssetChainRankScore(left, portfolioChains);
-  if (chainRankDiff !== 0) {
-    return chainRankDiff;
-  }
-
-  return compareCanonicalAssetsByPriceUsd(left, right);
-};
-
-export const sortCanonicalAssetsByPriceUsd = (
-  assets: PortfolioCanonicalAsset[],
-): PortfolioCanonicalAsset[] =>
-  [...assets].sort(compareCanonicalAssetsByPriceUsd);
-
-type CanonicalAssetRankSortKey = {
-  asset: PortfolioCanonicalAsset;
-  rankScore: number;
-  chainRankScore: number;
-  priceUsd: number;
-};
-
-const compareCanonicalAssetRankSortKeys = (
-  left: CanonicalAssetRankSortKey,
-  right: CanonicalAssetRankSortKey,
-): number => {
-  const rankDiff = right.rankScore - left.rankScore;
-  if (rankDiff !== 0) {
-    return rankDiff;
-  }
-
-  const chainRankDiff = right.chainRankScore - left.chainRankScore;
-  if (chainRankDiff !== 0) {
-    return chainRankDiff;
-  }
-
-  const priceDiff = right.priceUsd - left.priceUsd;
-  if (priceDiff !== 0) {
-    return priceDiff;
-  }
-
-  return left.asset.symbol.localeCompare(right.asset.symbol);
-};
-
-/** Sorts by API `rankScore` (desc), then chain `rankScore`, then `priceUsd`, then symbol. */
-export const sortCanonicalAssetsByRank = (
-  assets: PortfolioCanonicalAsset[],
-  portfolioChains: PortfolioChainDisplayRecord = {},
-): PortfolioCanonicalAsset[] => {
-  const rankedAssets = assets.map(
-    (asset): CanonicalAssetRankSortKey => ({
-      asset,
-      rankScore: getCanonicalAssetRankScore(asset),
-      chainRankScore: getCanonicalAssetChainRankScore(asset, portfolioChains),
-      priceUsd: getCanonicalAssetPriceUsd(asset),
-    }),
-  );
-
-  rankedAssets.sort(compareCanonicalAssetRankSortKeys);
-  return rankedAssets.map((entry) => entry.asset);
-};
-
-const compareCanonicalAssetsByTextFilter = (
-  left: PortfolioCanonicalAsset,
-  right: PortfolioCanonicalAsset,
-  filter: string,
-  context: CanonicalAssetTextFilterContext = {},
-): number => {
-  const rankDiff =
-    getCanonicalAssetTextFilterRank(left, filter, context) -
-    getCanonicalAssetTextFilterRank(right, filter, context);
-  if (rankDiff !== 0) {
-    return rankDiff;
-  }
-
-  return compareCanonicalAssetsByRank(
-    left,
-    right,
-    context.portfolioChains ?? {},
-  );
-};
-
-const matchesCanonicalAssetTextFilter = (
-  asset: PortfolioCanonicalAsset,
-  filter: string,
-  context: CanonicalAssetTextFilterContext = {},
-): boolean => {
-  const normalizedFilter = filter.trim().toLowerCase();
-  if (!normalizedFilter) {
-    return true;
-  }
-
-  const normalizedSymbol = asset.symbol.toLowerCase();
-  const normalizedName = asset.name.toLowerCase();
-  const normalizedNetwork = resolveCanonicalAssetNetworkLabel(
-    asset,
-    context.chains ?? [],
-    context.portfolioChains ?? {},
-  ).toLowerCase();
-
-  return (
-    normalizedSymbol.includes(normalizedFilter) ||
-    normalizedName.includes(normalizedFilter) ||
-    normalizedNetwork.includes(normalizedFilter)
-  );
-};
-
-const matchesCanonicalAssetChainFilter = (
-  asset: PortfolioCanonicalAsset,
-  chainFilter: string,
-): boolean => {
-  if (!chainFilter) {
-    return true;
-  }
-
-  const assetFilterValue = buildCanonicalAssetChainFilterValue(asset);
-  if (!assetFilterValue) {
-    return false;
-  }
-
-  if (assetFilterValue === chainFilter) {
-    return true;
-  }
-
-  return (
-    getCanonicalAssetChainFilterIdentity(assetFilterValue) ===
-    getCanonicalAssetChainFilterIdentity(chainFilter)
-  );
-};
-
-const isHiveKeychainSwapTargetAsset = (asset: PortfolioCanonicalAsset): boolean =>
-  asset.ecosystem === 'hive' &&
-  HIVE_KEYCHAIN_SWAP_TARGET_SYMBOLS.has(asset.symbol.toUpperCase());
-
-const isHiveExternalBridgeTargetAsset = (asset: PortfolioCanonicalAsset): boolean =>
-  asset.ecosystem === 'hive' &&
-  HIVE_EXTERNAL_BRIDGE_TARGET_SYMBOLS.has(asset.symbol.toUpperCase());
-
-export const isEligibleToAssetForFromAsset = (
-  fromAsset: PortfolioCanonicalAsset,
-  toAsset: PortfolioCanonicalAsset,
-): boolean => {
-  if (fromAsset.assetId === toAsset.assetId) {
-    return false;
-  }
-
-  if (isPortfolioSwapExcludedAsset(toAsset)) {
-    return false;
-  }
-
-  switch (fromAsset.ecosystem) {
-    case 'hive_engine':
-      return (
-        toAsset.ecosystem === 'hive_engine' || isHiveKeychainSwapTargetAsset(toAsset)
-      );
-    case 'hive': {
-      const fromSymbol = fromAsset.symbol.toUpperCase();
-      if (isPortfolioSwapExcludedSymbol(fromSymbol)) {
-        return false;
-      }
-      if (fromSymbol === 'HBD') {
-        return (
-          toAsset.ecosystem === 'hive' || toAsset.ecosystem === 'hive_engine'
-        );
-      }
-      return true;
-    }
-    case 'evm':
-      return (
-        toAsset.ecosystem === 'evm' ||
-        isHiveExternalBridgeTargetAsset(toAsset) ||
-        isDestinationOnlyPortfolioEcosystem(toAsset.ecosystem)
-      );
-    default:
-      return false;
-  }
-};
-
-export const filterToAssetsByFromAsset = (
-  assets: PortfolioCanonicalAsset[],
-  fromAsset: PortfolioCanonicalAsset | undefined,
-): PortfolioCanonicalAsset[] => {
-  const swappableAssets = assets.filter(
-    (asset) => !isPortfolioSwapExcludedAsset(asset),
-  );
-
-  if (!fromAsset) {
-    return swappableAssets;
-  }
-
-  return swappableAssets.filter((asset) =>
-    isEligibleToAssetForFromAsset(fromAsset, asset),
-  );
-};
-
 export const filterCanonicalAssets = (
   assets: PortfolioCanonicalAsset[],
   options: {
@@ -1571,34 +1076,10 @@ export const filterCanonicalAssets = (
     chains?: EvmChain[];
     portfolioChains?: PortfolioChainDisplayRecord;
   } = {},
-): { assets: PortfolioCanonicalAsset[]; totalMatches: number } => {
-  const maxResults = options.maxResults ?? Number.POSITIVE_INFINITY;
-  const textFilter = options.textFilter ?? '';
-  const textFilterContext: CanonicalAssetTextFilterContext = {
-    chains: options.chains,
-    portfolioChains: options.portfolioChains,
-  };
-  const filteredAssets = assets.filter(
-    (asset) =>
-      matchesCanonicalAssetTextFilter(asset, textFilter, textFilterContext) &&
-      matchesCanonicalAssetChainFilter(asset, options.chainFilter ?? ''),
+): { assets: PortfolioCanonicalAsset[]; totalMatches: number } =>
+  filterSharedCanonicalAssets(assets, options, (chainId) =>
+    resolveEvmChainForChainReference(chainId, options.chains ?? [])?.name ?? null,
   );
-  const sortedAssets = textFilter.trim()
-    ? [...filteredAssets].sort((left, right) =>
-        compareCanonicalAssetsByTextFilter(
-          left,
-          right,
-          textFilter,
-          textFilterContext,
-        ),
-      )
-    : sortCanonicalAssetsByRank(filteredAssets, options.portfolioChains);
-
-  return {
-    assets: sortedAssets.slice(0, maxResults),
-    totalMatches: filteredAssets.length,
-  };
-};
 
 export type PortfolioSwapLastUsedAssets = {
   fromAssetId: string;
@@ -1959,399 +1440,49 @@ export const resolveFromRowKeyToCanonicalAssetId = (
   );
 };
 
-export type PortfolioRecipientAddressKind =
-  | 'evm'
-  | 'hive'
-  | PortfolioDestinationOnlyEcosystem;
+export type {
+  PortfolioFlowAccountKind,
+  PortfolioRecipientAddressKind,
+} from 'hive-keychain-commons/lib/portfolio/portfolio-recipient.utils';
 
-const HIVE_PORTFOLIO_ECOSYSTEMS = new Set<PortfolioEcosystem>([
-  'hive',
-  'hive_engine',
-]);
+const {
+  isValidPortfolioRecipientAddress,
+  resolvePortfolioToAddress,
+  resolvePortfolioQuoteToAddress,
+} = createPortfolioRecipientValidation((address) =>
+  EvmAddressUtils.isValidEvmAddress(address),
+);
 
-const DESTINATION_ONLY_ECOSYSTEMS = new Set<PortfolioDestinationOnlyEcosystem>([
-  'utxo',
-  'svm',
-  'mvm',
-  'tvm',
-  'external',
-]);
+export const isDestinationOnlyPortfolioEcosystem =
+  isSharedDestinationOnlyPortfolioEcosystem;
+export const filterActionableSwapSourceAssets =
+  filterSharedActionableSwapSourceAssets;
+export const isHivePortfolioEcosystem = isSharedHivePortfolioEcosystem;
+export const resolvePortfolioFlowAccountKindForAsset =
+  resolveSharedPortfolioFlowAccountKindForAsset;
+export const PORTFOLIO_RECIPIENT_OTHER_VALUE =
+  SHARED_PORTFOLIO_RECIPIENT_OTHER_VALUE;
+export const resolvePortfolioRecipientFromAsset =
+  resolveSharedPortfolioRecipientFromAsset;
+export const requiresPortfolioRecipientAddress =
+  requiresSharedPortfolioRecipientAddress;
+export const requiresPortfolioRecipientAddressForMode =
+  requiresSharedPortfolioRecipientAddressForMode;
+export const resolvePortfolioRecipientAddressKind =
+  resolveSharedPortfolioRecipientAddressKind;
+export const resolvePortfolioRecipientAccountKind =
+  resolveSharedPortfolioRecipientAccountKind;
+export const resolvePortfolioRecipientAddressLabelKey =
+  resolveSharedPortfolioRecipientAddressLabelKey;
+export const normalizePortfolioRecipientAddress =
+  normalizeSharedPortfolioRecipientAddress;
+export const resolvePortfolioQuotePlaceholderAddress =
+  resolveSharedPortfolioQuotePlaceholderAddress;
 
-const BITCOIN_ADDRESS_PATTERN =
-  /^(bc1[a-z0-9]{25,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i;
-const SOLANA_ADDRESS_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const SUI_ADDRESS_PATTERN = /^0x[a-fA-F0-9]{64}$/;
-const TRON_ADDRESS_PATTERN = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
-const GENERIC_DESTINATION_ADDRESS_PATTERN = /^[^\s]{10,200}$/;
-
-const resolveUtxoAddressPattern = (chainId?: string | null): RegExp => {
-  switch (chainId?.trim().toLowerCase()) {
-    case 'bitcoin':
-      return BITCOIN_ADDRESS_PATTERN;
-    case 'litecoin':
-      return /^(ltc1[a-z0-9]{25,87}|[LM3][a-km-zA-HJ-NP-Z1-9]{26,33})$/i;
-    case 'dogecoin':
-      return /^D[1-9A-HJ-NP-Za-km-z]{33}$/;
-    case 'bitcoin-cash':
-      return /^((bitcoincash:)?(q|p)[a-z0-9]{41}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i;
-    default:
-      return /^[a-zA-Z0-9:._-]{26,120}$/;
-  }
-};
-
-const resolveExternalAddressPattern = (chainId?: string | null): RegExp => {
-  switch (chainId?.trim().toLowerCase()) {
-    case 'ripple':
-      return /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
-    case 'cardano':
-      return /^addr1[a-z0-9]{50,110}$/;
-    case 'polkadot':
-      return /^1[a-zA-Z0-9]{47,48}$/;
-    case 'cosmos':
-      return /^cosmos1[a-z0-9]{38,58}$/;
-    case 'algorand':
-      return /^[A-Z2-7]{58}$/;
-    case 'stellar':
-      return /^G[A-Z2-7]{55}$/;
-    case 'near':
-      return /^([a-z0-9._-]+\.)*[a-z0-9._-]+\.near$|^[a-f0-9]{64}$/;
-    default:
-      return GENERIC_DESTINATION_ADDRESS_PATTERN;
-  }
-};
-
-export const isDestinationOnlyPortfolioEcosystem = (
-  ecosystem: PortfolioEcosystem,
-): ecosystem is PortfolioDestinationOnlyEcosystem =>
-  DESTINATION_ONLY_ECOSYSTEMS.has(ecosystem as PortfolioDestinationOnlyEcosystem);
-
-export const filterActionableSwapSourceAssets = (
-  assets: PortfolioCanonicalAsset[],
-): PortfolioCanonicalAsset[] =>
-  assets.filter((asset) => !isDestinationOnlyPortfolioEcosystem(asset.ecosystem));
-
-const HIVE_ACCOUNT_NAME_PATTERN =
-  /^(?=.{3,16}$)[a-z]([0-9a-z]|[0-9a-z\-](?=[0-9a-z])){2,}([\.](?=[a-z][0-9a-z\-][0-9a-z\-])[a-z]([0-9a-z]|[0-9a-z\-](?=[0-9a-z])){1,}){0,}$/;
-
-export const isHivePortfolioEcosystem = (
-  ecosystem: PortfolioCanonicalAsset['ecosystem'],
-): boolean => HIVE_PORTFOLIO_ECOSYSTEMS.has(ecosystem);
-
-export type PortfolioFlowAccountKind = 'hive' | 'evm';
-
-export const resolvePortfolioFlowAccountKindForAsset = (
-  asset: PortfolioCanonicalAsset | undefined,
-): PortfolioFlowAccountKind | undefined => {
-  if (!asset) {
-    return undefined;
-  }
-
-  return isHivePortfolioEcosystem(asset.ecosystem) ? 'hive' : 'evm';
-};
-
-export const PORTFOLIO_RECIPIENT_OTHER_VALUE = 'other';
-
-export const resolvePortfolioRecipientFromAsset = (
-  mode: PortfolioMode,
-  fromAsset: PortfolioCanonicalAsset | undefined,
-): PortfolioCanonicalAsset | undefined => (mode === 'buy' ? undefined : fromAsset);
-
-export const requiresPortfolioRecipientAddressForMode = (
-  mode: PortfolioMode,
-  fromAsset: PortfolioCanonicalAsset | undefined,
-  toAsset: PortfolioCanonicalAsset | undefined,
-): boolean => {
-  if (mode === 'sell') {
-    return false;
-  }
-
-  return requiresPortfolioRecipientAddress(
-    resolvePortfolioRecipientFromAsset(mode, fromAsset),
-    toAsset,
-  );
-};
-
-export const requiresPortfolioRecipientAddress = (
-  fromAsset: PortfolioCanonicalAsset | undefined,
-  toAsset: PortfolioCanonicalAsset | undefined,
-): boolean => {
-  if (!toAsset) {
-    return false;
-  }
-
-  if (isDestinationOnlyPortfolioEcosystem(toAsset.ecosystem)) {
-    return true;
-  }
-
-  if (!fromAsset) {
-    return false;
-  }
-
-  const fromIsHive = isHivePortfolioEcosystem(fromAsset.ecosystem);
-  const toIsHive = isHivePortfolioEcosystem(toAsset.ecosystem);
-
-  return (
-    (fromIsHive && toAsset.ecosystem === 'evm') ||
-    (fromAsset.ecosystem === 'evm' && toIsHive)
-  );
-};
-
-export const resolvePortfolioRecipientAddressKind = (
-  toAsset: PortfolioCanonicalAsset,
-): PortfolioRecipientAddressKind => {
-  if (toAsset.ecosystem === 'evm') {
-    return 'evm';
-  }
-
-  if (isDestinationOnlyPortfolioEcosystem(toAsset.ecosystem)) {
-    return toAsset.ecosystem;
-  }
-
-  return 'hive';
-};
-
-export const resolvePortfolioRecipientAccountKind = (
-  toAsset: PortfolioCanonicalAsset | undefined,
-): PortfolioFlowAccountKind | undefined => {
-  if (!toAsset) {
-    return undefined;
-  }
-
-  const kind = resolvePortfolioRecipientAddressKind(toAsset);
-  if (kind === 'hive' || kind === 'evm') {
-    return kind;
-  }
-
-  return undefined;
-};
-
-export const resolvePortfolioRecipientAddressLabelKey = (
-  toAsset: PortfolioCanonicalAsset | undefined,
-): string => {
-  switch (toAsset?.ecosystem) {
-    case 'evm':
-      return 'evm_swap_receiver_address';
-    case 'utxo':
-      return toAsset.chainId?.toLowerCase() === 'bitcoin'
-        ? 'portfolio_recipient_bitcoin_address'
-        : 'portfolio_recipient_destination_address';
-    case 'svm':
-      return 'portfolio_recipient_solana_address';
-    case 'mvm':
-      return 'portfolio_recipient_sui_address';
-    case 'tvm':
-      return 'portfolio_recipient_tron_address';
-    case 'external':
-      return 'portfolio_recipient_destination_address';
-    default:
-      return 'portfolio_recipient_hive_account';
-  }
-};
-
-export const normalizePortfolioRecipientAddress = (address: string): string =>
-  address.trim().replace(/^@+/, '');
-
-export const isValidPortfolioRecipientAddress = (
-  address: string,
-  kind: PortfolioRecipientAddressKind,
-  chainId?: string | null,
-): boolean => {
-  const normalized = normalizePortfolioRecipientAddress(address);
-  if (!normalized) {
-    return false;
-  }
-
-  switch (kind) {
-    case 'evm':
-      return EvmAddressUtils.isValidEvmAddress(normalized);
-    case 'hive':
-      return HIVE_ACCOUNT_NAME_PATTERN.test(normalized);
-    case 'utxo':
-      return resolveUtxoAddressPattern(chainId).test(normalized);
-    case 'svm':
-      return SOLANA_ADDRESS_PATTERN.test(normalized);
-    case 'mvm':
-      return SUI_ADDRESS_PATTERN.test(normalized);
-    case 'tvm':
-      return TRON_ADDRESS_PATTERN.test(normalized);
-    case 'external':
-      return resolveExternalAddressPattern(chainId).test(normalized);
-    default:
-      return false;
-  }
-};
-
-export const resolvePortfolioToAddress = ({
-  fromAddress,
-  recipientAddress,
-  fromAsset,
-  toAsset,
-  requireRecipientAddress = false,
-}: {
-  fromAddress: string;
-  recipientAddress: string;
-  fromAsset: PortfolioCanonicalAsset | undefined;
-  toAsset: PortfolioCanonicalAsset | undefined;
-  requireRecipientAddress?: boolean;
-}): string | undefined => {
-  if (!toAsset) {
-    return undefined;
-  }
-
-  if (isDestinationOnlyPortfolioEcosystem(toAsset.ecosystem)) {
-    const kind = resolvePortfolioRecipientAddressKind(toAsset);
-    const normalizedRecipient = normalizePortfolioRecipientAddress(recipientAddress);
-    if (
-      !isValidPortfolioRecipientAddress(
-        normalizedRecipient,
-        kind,
-        toAsset.chainId,
-      )
-    ) {
-      return undefined;
-    }
-
-    return normalizedRecipient;
-  }
-
-  if (
-    !requireRecipientAddress &&
-    !requiresPortfolioRecipientAddress(fromAsset, toAsset)
-  ) {
-    return fromAddress;
-  }
-
-  const kind = resolvePortfolioRecipientAddressKind(toAsset);
-  const normalizedRecipient = normalizePortfolioRecipientAddress(recipientAddress);
-  if (
-    !isValidPortfolioRecipientAddress(
-      normalizedRecipient,
-      kind,
-      toAsset.chainId,
-    )
-  ) {
-    return undefined;
-  }
-
-  return normalizedRecipient;
-};
-
-const PORTFOLIO_QUOTE_PLACEHOLDER_EVM_ADDRESS =
-  '0x0000000000000000000000000000000000000001';
-const PORTFOLIO_QUOTE_PLACEHOLDER_HIVE_ACCOUNT = 'portfolio';
-const PORTFOLIO_QUOTE_PLACEHOLDER_BITCOIN_ADDRESS =
-  'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh';
-const PORTFOLIO_QUOTE_PLACEHOLDER_LITECOIN_ADDRESS =
-  'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9';
-const PORTFOLIO_QUOTE_PLACEHOLDER_DOGECOIN_ADDRESS =
-  'DBXu2MgC1EozT9d6zHZXRjmDqEurJZGRoq';
-const PORTFOLIO_QUOTE_PLACEHOLDER_BITCOIN_CASH_ADDRESS =
-  'bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy';
-const PORTFOLIO_QUOTE_PLACEHOLDER_SOLANA_ADDRESS =
-  '11111111111111111111111111111112';
-const PORTFOLIO_QUOTE_PLACEHOLDER_SUI_ADDRESS = `0x${'0'.repeat(64)}`;
-const PORTFOLIO_QUOTE_PLACEHOLDER_TRON_ADDRESS =
-  'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb';
-const PORTFOLIO_QUOTE_PLACEHOLDER_RIPPLE_ADDRESS =
-  'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
-const PORTFOLIO_QUOTE_PLACEHOLDER_CARDANO_ADDRESS =
-  `addr1${'q'.repeat(98)}`;
-const PORTFOLIO_QUOTE_PLACEHOLDER_POLKADOT_ADDRESS =
-  `1${'A'.repeat(47)}`;
-const PORTFOLIO_QUOTE_PLACEHOLDER_COSMOS_ADDRESS =
-  `cosmos1${'q'.repeat(38)}`;
-const PORTFOLIO_QUOTE_PLACEHOLDER_ALGORAND_ADDRESS = 'A'.repeat(58);
-const PORTFOLIO_QUOTE_PLACEHOLDER_STELLAR_ADDRESS = `G${'A'.repeat(55)}`;
-const PORTFOLIO_QUOTE_PLACEHOLDER_NEAR_ADDRESS = 'portfolio.near';
-const PORTFOLIO_QUOTE_PLACEHOLDER_GENERIC_ADDRESS =
-  'portfolio-quote-placeholder-address';
-
-export const resolvePortfolioQuotePlaceholderAddress = (
-  toAsset: PortfolioCanonicalAsset,
-): string => {
-  const kind = resolvePortfolioRecipientAddressKind(toAsset);
-  const chainId = toAsset.chainId?.trim().toLowerCase();
-
-  switch (kind) {
-    case 'evm':
-      return PORTFOLIO_QUOTE_PLACEHOLDER_EVM_ADDRESS;
-    case 'hive':
-      return PORTFOLIO_QUOTE_PLACEHOLDER_HIVE_ACCOUNT;
-    case 'utxo':
-      switch (chainId) {
-        case 'litecoin':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_LITECOIN_ADDRESS;
-        case 'dogecoin':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_DOGECOIN_ADDRESS;
-        case 'bitcoin-cash':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_BITCOIN_CASH_ADDRESS;
-        case 'bitcoin':
-        default:
-          return PORTFOLIO_QUOTE_PLACEHOLDER_BITCOIN_ADDRESS;
-      }
-    case 'svm':
-      return PORTFOLIO_QUOTE_PLACEHOLDER_SOLANA_ADDRESS;
-    case 'mvm':
-      return PORTFOLIO_QUOTE_PLACEHOLDER_SUI_ADDRESS;
-    case 'tvm':
-      return PORTFOLIO_QUOTE_PLACEHOLDER_TRON_ADDRESS;
-    case 'external':
-      switch (chainId) {
-        case 'ripple':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_RIPPLE_ADDRESS;
-        case 'cardano':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_CARDANO_ADDRESS;
-        case 'polkadot':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_POLKADOT_ADDRESS;
-        case 'cosmos':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_COSMOS_ADDRESS;
-        case 'algorand':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_ALGORAND_ADDRESS;
-        case 'stellar':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_STELLAR_ADDRESS;
-        case 'near':
-          return PORTFOLIO_QUOTE_PLACEHOLDER_NEAR_ADDRESS;
-        default:
-          return PORTFOLIO_QUOTE_PLACEHOLDER_GENERIC_ADDRESS;
-      }
-    default:
-      return PORTFOLIO_QUOTE_PLACEHOLDER_GENERIC_ADDRESS;
-  }
-};
-
-export const resolvePortfolioQuoteToAddress = ({
-  fromAddress,
-  recipientAddress,
-  fromAsset,
-  toAsset,
-  requireRecipientAddress = false,
-}: {
-  fromAddress: string;
-  recipientAddress: string;
-  fromAsset: PortfolioCanonicalAsset | undefined;
-  toAsset: PortfolioCanonicalAsset | undefined;
-  requireRecipientAddress?: boolean;
-}): string | undefined => {
-  const resolvedToAddress = resolvePortfolioToAddress({
-    fromAddress,
-    recipientAddress,
-    fromAsset,
-    toAsset,
-    requireRecipientAddress,
-  });
-  if (resolvedToAddress) {
-    return resolvedToAddress;
-  }
-
-  if (
-    !toAsset ||
-    (!requireRecipientAddress &&
-      !requiresPortfolioRecipientAddress(fromAsset, toAsset))
-  ) {
-    return undefined;
-  }
-
-  return resolvePortfolioQuotePlaceholderAddress(toAsset);
+export {
+  isValidPortfolioRecipientAddress,
+  resolvePortfolioToAddress,
+  resolvePortfolioQuoteToAddress,
 };
 
 export const PortfolioFlowUtils = {

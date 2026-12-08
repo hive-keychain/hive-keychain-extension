@@ -29,7 +29,16 @@ import { EvmChain, MultichainRpc } from '@popup/multichain/interfaces/chains.int
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { VaultKey } from '@reference-data/vault-message-key.enum';
-import { EthersError, HDNodeWallet, Wallet, ethers } from 'ethers';
+import { HDNodeWallet, Wallet, ethers } from 'ethers';
+import { getNextEvmAccountDerivationIndex } from 'hive-keychain-commons/lib/evm/derivation-path.utils';
+import {
+  containsImportAddress,
+  createImportAddressFilter,
+} from 'hive-keychain-commons/lib/evm/import-address.utils';
+import {
+  createEvmSoftwareAccountUtils,
+  EvmSoftwareAccountError,
+} from 'hive-keychain-commons/lib/evm/software-account.utils';
 import {
   getHostnameFromUrl,
   getOriginFromUrl,
@@ -39,7 +48,6 @@ import { normalizeEvmAccounts } from 'src/utils/evm-provider-value.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import VaultUtils from 'src/utils/vault.utils';
 
-const INITIAL_PATH = "44'/60'/0'/0";
 const IMPORTED_SOURCE_NICKNAME = 'Imported';
 const DERIVE_WALLETS_BALANCE_TIMEOUT_MS = 2000;
 
@@ -327,39 +335,39 @@ const buildImportedWallet = (
 
 const getAccountAddress = (account: EvmAccount) => account.wallet.address;
 
+const softwareAccounts = createEvmSoftwareAccountUtils({
+  mnemonicFromEntropy: (entropy) => ethers.Mnemonic.fromEntropy(entropy),
+  fromMnemonic: (mnemonic: ethers.Mnemonic, path) =>
+    HDNodeWallet.fromMnemonic(mnemonic, path),
+  fromPhrase: (phrase, path) =>
+    HDNodeWallet.fromPhrase(phrase, undefined, path),
+  fromPrivateKey: (privateKey) => new Wallet(privateKey),
+});
+
+const softwareAccountErrorKeys: Record<
+  EvmSoftwareAccountError['code'],
+  string | undefined
+> = {
+  invalid_mnemonic_length: 'html_popup_evm_invalid_mnemonic_length',
+  invalid_mnemonic_word: 'html_popup_evm_invalid_mnemonic_word',
+  invalid_mnemonic_checksum: 'html_popup_evm_invalid_mnemonic_checksum',
+  unknown_mnemonic_error: undefined,
+  invalid_private_key: 'evm_invalid_private_key',
+};
+
 const getWalletFromSeedPhrase = (seed: string) => {
-  let wallet: HDNodeWallet | undefined, error;
-  let errorParams: string[] = [];
-  try {
-    wallet = HDNodeWallet.fromPhrase(seed, undefined, INITIAL_PATH);
-  } catch (e) {
-    const ethersError = e as EthersError;
-    if (ethersError.shortMessage === 'invalid mnemonic length') {
-      error = 'html_popup_evm_invalid_mnemonic_length';
-    } else if (ethersError.shortMessage.startsWith('invalid mnemonic word')) {
-      error = 'html_popup_evm_invalid_mnemonic_word';
-      const wordIndex =
-        parseInt(
-          ethersError.shortMessage.replace(
-            'invalid mnemonic word at index ',
-            '',
-          ),
-        ) + 1;
-      errorParams = [wordIndex + ''];
-    } else if (ethersError.shortMessage === 'invalid mnemonic checksum') {
-      error = 'html_popup_evm_invalid_mnemonic_checksum';
-    }
-  } finally {
-    return { wallet, error, errorParams };
-  }
+  const { wallet, error } = softwareAccounts.restoreSeed(seed);
+  return {
+    wallet,
+    error: error && softwareAccountErrorKeys[error.code],
+    errorParams:
+      error?.code === 'invalid_mnemonic_word' ? [String(error.wordNumber)] : [],
+  };
 };
 
 const getWalletFromPrivateKey = (privateKey: string) => {
-  try {
-    return { wallet: new Wallet(privateKey.trim()) };
-  } catch (e) {
-    return { error: 'evm_invalid_private_key' };
-  }
+  const { wallet, error } = softwareAccounts.importPrivateKey(privateKey);
+  return error ? { error: softwareAccountErrorKeys[error.code] } : { wallet };
 };
 
 const deriveWallets = async (
@@ -371,10 +379,7 @@ const deriveWallets = async (
   let consecutiveEmptyWallets = 0;
 
   for (let i = 0; ; i++) {
-    const derivedWallet = ethers.HDNodeWallet.fromMnemonic(
-      mnemonic,
-      `${INITIAL_PATH}/${i}`,
-    );
+    const derivedWallet = softwareAccounts.deriveAccount(mnemonic, i);
 
     const wei = await getDeriveWalletBalance(chain, derivedWallet.address);
     const balance = Number(Number(ethers.formatEther(wei)).toFixed(6));
@@ -397,16 +402,8 @@ const deriveWallets = async (
   });
 };
 
-const createWallet = (seedLength: number) => {
-  if (seedLength === 12) {
-    return ethers.Wallet.createRandom();
-  } else {
-    const entropy = ethers.randomBytes(32);
-
-    const mnemonic = ethers.Mnemonic.fromEntropy(entropy);
-    return ethers.HDNodeWallet.fromMnemonic(mnemonic);
-  }
-};
+const createWallet = (seedLength: number) =>
+  softwareAccounts.createWallet(seedLength, ethers.randomBytes);
 
 const hideOrShowAddress = async (
   seedId: EvmAccount['seedId'],
@@ -469,16 +466,13 @@ const addAddressToSeed = async (
     throw new Error('Cannot add a derived address to a Ledger source');
   }
 
-  const wallet = HDNodeWallet.fromPhrase(
-    savedSource.seed,
-    undefined,
-    INITIAL_PATH,
-  );
+  const wallet = softwareAccounts.deriveSeedBase(savedSource.seed);
 
   const savedSeed = savedSource;
 
-  const newAccountIndex =
-    savedSeed.accounts.map((e) => e.id).reduce((a, b) => Math.max(a, b), 0) + 1;
+  const newAccountIndex = getNextEvmAccountDerivationIndex(
+    savedSeed.accounts.map((account) => account.id),
+  );
 
   const derivedWallet = wallet.deriveChild(newAccountIndex);
 
@@ -530,27 +524,14 @@ const addLedgerAccounts = async (
   );
   const existingLedgerSource = previousAccounts.find(isLedgerSource);
   let nextOrder = getMaxAccountOrder(previousAccounts) + 1;
-  const existingAddresses = new Set(
-    previousAccounts
-      .map((source) =>
-        getStoredSourceAccountAddress(source).map((address) =>
-          address.toLowerCase(),
-        ),
-      )
-      .flat(),
+  const acceptAddress = createImportAddressFilter(
+    previousAccounts.flatMap(getStoredSourceAccountAddress),
   );
   const usedLedgerAccountIds = new Set(
     existingLedgerSource?.accounts.map((account) => account.id) ?? [],
   );
   const newStoredAccounts = accounts
-    .filter((account) => {
-      const address = account.address.toLowerCase();
-      if (existingAddresses.has(address)) {
-        return false;
-      }
-      existingAddresses.add(address);
-      return true;
-    })
+    .filter((account) => acceptAddress(account.address))
     .map((account) => {
       const derivationMode =
         account.derivationMode ??
@@ -602,14 +583,10 @@ const getStoredSourceAccountAddress = (source: StoredEvmAccountSource) => {
 const hasStoredWalletAddress = (
   savedSources: StoredEvmAccountSource[],
   walletAddress: string,
-) => {
-  const normalizedWalletAddress = walletAddress.toLowerCase();
-  return savedSources.some((source) =>
-    getStoredSourceAccountAddress(source).some(
-      (address) => address.toLowerCase() === normalizedWalletAddress,
-    ),
+) =>
+  savedSources.some((source) =>
+    containsImportAddress(getStoredSourceAccountAddress(source), walletAddress),
   );
-};
 
 const isStoredSeed = (source: unknown): source is StoredSeed => {
   const storedSeed = source as StoredSeed;
@@ -691,14 +668,8 @@ const mergeImportedEvmAccountsToExistingAccounts = (
   const mergedSources = normalizeSeedAccountOrders(existingSources);
   let existingImportedSource = mergedSources.find(isImportedSource);
   let existingLedgerSource = mergedSources.find(isLedgerSource);
-  const existingAddresses = new Set(
-    mergedSources
-      .map((source) =>
-        getStoredSourceAccountAddress(source).map((address) =>
-          address.toLowerCase(),
-        ),
-      )
-      .flat(),
+  const acceptAddress = createImportAddressFilter(
+    mergedSources.flatMap(getStoredSourceAccountAddress),
   );
   const usedLedgerAccountIds = new Set(
     existingLedgerSource?.accounts.map((account) => account.id) ?? [],
@@ -713,10 +684,8 @@ const mergeImportedEvmAccountsToExistingAccounts = (
           source.seed,
           undefined,
           account.path,
-        ).address.toLowerCase();
-        if (existingAddresses.has(address)) return false;
-        existingAddresses.add(address);
-        return true;
+        ).address;
+        return acceptAddress(address);
       });
       if (!accounts.length) continue;
 
@@ -732,12 +701,9 @@ const mergeImportedEvmAccountsToExistingAccounts = (
     }
 
     if (isImportedSource(source)) {
-      const accounts = source.accounts.filter((account) => {
-        const address = account.address.toLowerCase();
-        if (existingAddresses.has(address)) return false;
-        existingAddresses.add(address);
-        return true;
-      });
+      const accounts = source.accounts.filter((account) =>
+        acceptAddress(account.address),
+      );
       if (!accounts.length) continue;
 
       const normalizedAccounts = accounts.map((account, index) => ({
@@ -761,12 +727,9 @@ const mergeImportedEvmAccountsToExistingAccounts = (
     }
 
     if (isLedgerSource(source)) {
-      const accounts = source.accounts.filter((account) => {
-        const address = account.address.toLowerCase();
-        if (existingAddresses.has(address)) return false;
-        existingAddresses.add(address);
-        return true;
-      });
+      const accounts = source.accounts.filter((account) =>
+        acceptAddress(account.address),
+      );
       if (!accounts.length) continue;
 
       const normalizedAccounts = accounts.map((account) => ({

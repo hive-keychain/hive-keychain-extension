@@ -1,29 +1,7 @@
-const isValidHttpsRpcUrl = (url: string): boolean => {
-  try {
-    const parsedUrl = new URL(url);
-    return parsedUrl.protocol === 'https:';
-  } catch {
-    return false;
-  }
-};
+import { createRpcUrlPredicates } from 'hive-keychain-commons/lib/evm/rpc-url.utils';
 
-const isValidHttpOrHttpsRpcUrl = (url: string): boolean => {
-  try {
-    const parsedUrl = new URL(url);
-    return parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:';
-  } catch {
-    return false;
-  }
-};
-
-const isHttpRpcUrl = (url: string): boolean => {
-  try {
-    const parsedUrl = new URL(url);
-    return parsedUrl.protocol === 'http:';
-  } catch {
-    return false;
-  }
-};
+const { isValidHttpsRpcUrl, isValidHttpOrHttpsRpcUrl, isHttpRpcUrl } =
+  createRpcUrlPredicates(URL);
 
 const assertValidHttpsRpcUrl = (url: string): void => {
   if (!isValidHttpsRpcUrl(url)) {

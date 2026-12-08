@@ -1,3 +1,7 @@
+import {
+  getFiatLocaleFromUiLanguage,
+  getGeoFiatLocale,
+} from 'hive-keychain-commons/lib/portfolio/fiat-locale.utils';
 import { PortfolioFiatLocaleUtils } from 'src/portfolio/portfolio-fiat-locale.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
 
@@ -27,7 +31,41 @@ describe('PortfolioFiatLocaleUtils', () => {
     ).toBe('USD');
   });
 
+  it('distinguishes a valid unmapped geo country from an unresolved locale', () => {
+    expect(getGeoFiatLocale(' zz ')).toEqual({
+      countryCode: 'ZZ',
+      fiatCurrency: 'USD',
+      source: 'geo',
+    });
+    expect(getGeoFiatLocale('USA')).toBeUndefined();
+    expect(getFiatLocaleFromUiLanguage('invalid!!!')).toEqual({
+      countryCode: undefined,
+      fiatCurrency: 'USD',
+      source: 'default',
+    });
+  });
+
+  it('uses likely regions for language-only locales and accepts legacy underscore regions', () => {
+    expect(PortfolioFiatLocaleUtils.getPreferredRegionCode('ja')).toBe('JP');
+    expect(PortfolioFiatLocaleUtils.getPreferredFiatCurrencyCode('en_ca')).toBe(
+      'CAD',
+    );
+    expect(
+      PortfolioFiatLocaleUtils.getPreferredFiatCurrencyCode('es-419'),
+    ).toBe('USD');
+  });
+
+  it('uses the representative flag for shared currencies, independent of input case', () => {
+    expect(PortfolioFiatLocaleUtils.getFiatCurrencyFlagEmoji(' xof ')).toBe(
+      '🇸🇳',
+    );
+    expect(PortfolioFiatLocaleUtils.getFiatCurrencyFlagEmoji('XPF')).toBe('🇵🇫');
+  });
+
   it('picks the preferred currency when available, otherwise USD or first', () => {
+    expect(PortfolioFiatLocaleUtils.pickPreferredFiatCurrency([], 'CAD')).toBe(
+      'CAD',
+    );
     expect(
       PortfolioFiatLocaleUtils.pickPreferredFiatCurrency(
         ['USD', 'EUR', 'GBP'],

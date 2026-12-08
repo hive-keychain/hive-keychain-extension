@@ -756,6 +756,12 @@ describe('evm wallet utils', () => {
           id: 12,
           accounts: [
             {
+              id: 1,
+              address: wallet.address.toLowerCase(),
+              path: "m/44'/60'/0'/0/1",
+              nickname: 'Must not replace the first label',
+            },
+            {
               id: 0,
               address: '0xLedger000000000000000000000000000000000001',
               path: "m/44'/60'/0'/0/0",

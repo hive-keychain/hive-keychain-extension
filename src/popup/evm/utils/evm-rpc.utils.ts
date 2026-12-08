@@ -10,53 +10,14 @@ import {
   EtherJsonRpcProvider,
 } from 'src/utils/evm/ether-json-rpc-provider';
 import { ethers } from 'ethers';
+import { matchesRpcChainId } from 'hive-keychain-commons/lib/evm/chain-id.utils';
+import { isEvmRpcInfrastructureFailure } from 'hive-keychain-commons/lib/evm/rpc-failure.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 
 const RPC_STATUS_CHECK_TIMEOUT_MS = 1000;
 
-/** True when retrying the same JSON-RPC on another endpoint may help (transport / node issues). */
-export const isEvmRpcInfrastructureFailure = (err: unknown): boolean => {
-  if (err == null) {
-    return false;
-  }
-  if (typeof err !== 'object') {
-    return true;
-  }
-  const e = err as { code?: string; message?: string; shortMessage?: string };
-  switch (e.code) {
-    case 'NETWORK_ERROR':
-    case 'SERVER_ERROR':
-    case 'TIMEOUT':
-    case 'UNKNOWN_ERROR':
-      return true;
-    default:
-      break;
-  }
-  const text = [e.message, e.shortMessage]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  if (!text) {
-    return false;
-  }
-  return (
-    text.includes('fetch') ||
-    text.includes('failed to fetch') ||
-    text.includes('network') ||
-    text.includes('429') ||
-    text.includes('too many requests') ||
-    text.includes('rate limit') ||
-    text.includes('ratelimit') ||
-    text.includes('econnrefused') ||
-    text.includes('etimedout') ||
-    text.includes('socket') ||
-    text.includes('timeout') ||
-    text.includes('503') ||
-    text.includes('502') ||
-    text.includes('504')
-  );
-};
+export { isEvmRpcInfrastructureFailure };
 
 const call = async (method: string, params: any[], rpcUrl: string) => {
   const body = JSON.stringify({
@@ -304,10 +265,7 @@ export const isValidRpcForChainId = async (
   const provider = new ethers.JsonRpcProvider(rpcUrl);
   try {
     const chainId = await getRpcChainIdWithTimeout(provider);
-    return (
-      typeof chainId === 'string' &&
-      chainId.toLowerCase() === expectedChainId.toLowerCase()
-    );
+    return matchesRpcChainId(chainId, expectedChainId);
   } catch {
     return false;
   } finally {

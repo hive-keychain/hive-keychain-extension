@@ -1,3 +1,10 @@
+import type { EvmCallReceipt } from 'hive-keychain-commons/lib/evm/transaction-submission.interface';
+export type {
+  EvmCallReceipt,
+  EvmSubmissionTransaction,
+  EvmTransactionSubmission,
+} from 'hive-keychain-commons/lib/evm/transaction-submission.interface';
+
 export interface EvmCallCapability {
   optional?: boolean;
   [key: string]: unknown;
@@ -41,15 +48,6 @@ export interface EvmCallBatchPreview {
   balance: string;
 }
 
-export interface EvmCallReceipt {
-  logs: { address: string; data: string; topics: string[] }[];
-  status: string;
-  blockHash: string;
-  blockNumber: string;
-  gasUsed: string;
-  transactionHash: string;
-}
-
 export interface EvmCallsStatus {
   version: '2.0.0';
   id: string;
@@ -57,25 +55,4 @@ export interface EvmCallsStatus {
   atomic: false;
   status: number;
   receipts: EvmCallReceipt[];
-}
-
-export interface EvmSubmissionTransaction {
-  hash: string;
-  raw?: string;
-  broadcast: boolean;
-  nonceConsumed?: boolean;
-  failed?: boolean;
-  receipt?: EvmCallReceipt;
-}
-
-export interface EvmTransactionSubmission {
-  token: string;
-  from: string;
-  chainId: string;
-  nonce: number;
-  count: number;
-  createdAt: number;
-  expiresAt: number;
-  batch?: { id: string; origin: string };
-  transactions?: EvmSubmissionTransaction[];
 }

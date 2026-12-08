@@ -20,6 +20,20 @@ import {
   PortfolioSwapAmountRangeDetails,
 } from 'src/portfolio/portfolio-api.interface';
 import { PortfolioApiParser } from 'src/portfolio/portfolio-api.parser';
+import {
+  canExecutePortfolioQuote as canExecuteSharedPortfolioQuote,
+  canFillPortfolioMinimumAmount as canFillSharedPortfolioMinimumAmount,
+  createPortfolioUrlRules,
+  getPortfolioSectionFeatureState as getSharedPortfolioSectionFeatureState,
+  resolveExecutablePortfolioQuoteId as resolveSharedExecutablePortfolioQuoteId,
+  resolvePortfolioQuoteAmountHint as resolveSharedPortfolioQuoteAmountHint,
+  resolveVisiblePortfolioSections as resolveSharedVisiblePortfolioSections,
+} from 'hive-keychain-commons/lib/portfolio/portfolio-rules.utils';
+
+const {
+  resolvePortfolioExecutionRedirectUrl: resolveSharedExecutionRedirectUrl,
+  resolveSafePortfolioExternalUrl,
+} = createPortfolioUrlRules(URL);
 
 const CLIENT_TOKEN_HEADER = 'X-Keychain-Portfolio-Client-Token';
 const DEV_GEO_COUNTRY_HEADER = 'cf-ipcountry';
@@ -30,145 +44,20 @@ export const DEFAULT_PORTFOLIO_FEATURE_FLAGS: PortfolioFeatureFlags = {
   sell: 'comingSoon',
 };
 
-type PortfolioNavSection = 'portfolio' | 'buy' | 'sell' | 'swap' | 'history';
-type PortfolioFeatureSection = PortfolioNavSection | 'bridge';
-
-const isPortfolioFeatureVisible = (
-  state: PortfolioFeatureState,
-): boolean => state === 'activated' || state === 'comingSoon';
-
-const isPortfolioFeatureActivated = (
-  state: PortfolioFeatureState,
-): boolean => state === 'activated';
-
 /** Maps a sidebar section to its `GET /features` status, or null when ungoverned. */
-export const getPortfolioSectionFeatureState = (
-  section: PortfolioFeatureSection,
-  features: PortfolioFeatureFlags,
-): PortfolioFeatureState | null => {
-  if (section === 'buy') {
-    return features.buy;
-  }
-  if (section === 'sell') {
-    return features.sell;
-  }
-  if (section === 'swap' || section === 'bridge') {
-    return features.swapBridge;
-  }
-  return null;
-};
+export const getPortfolioSectionFeatureState = getSharedPortfolioSectionFeatureState;
 
 /** Builds sidebar sections from product feature flags (history hidden when no flow is live). */
-export const resolveVisiblePortfolioSections = (
-  features: PortfolioFeatureFlags,
-): PortfolioNavSection[] => {
-  const sections: PortfolioNavSection[] = ['portfolio'];
-  if (isPortfolioFeatureVisible(features.swapBridge)) {
-    sections.push('swap');
-  }
-  if (isPortfolioFeatureVisible(features.buy)) {
-    sections.push('buy');
-  }
-  if (isPortfolioFeatureVisible(features.sell)) {
-    sections.push('sell');
-  }
-  if (
-    isPortfolioFeatureActivated(features.buy) ||
-    isPortfolioFeatureActivated(features.sell) ||
-    isPortfolioFeatureActivated(features.swapBridge)
-  ) {
-    sections.push('history');
-  }
-  return sections;
-};
+export const resolveVisiblePortfolioSections = resolveSharedVisiblePortfolioSections;
 
-const canExecuteDeferredKeychainSwapQuote = (
-  quote: PortfolioQuote,
-): boolean => {
-  if (quote.provider !== 'keychain_swap' || quote.executionType !== 'in_app') {
-    return false;
-  }
-
-  const metadata = quote.routeMetadata;
-  if (!metadata) {
-    return false;
-  }
-
-  const steps = metadata.steps;
-  const account = metadata.account;
-  const slippage = metadata.slippage;
-
-  return (
-    Array.isArray(steps) &&
-    steps.length > 0 &&
-    typeof account === 'string' &&
-    account.trim().length > 0 &&
-    typeof slippage === 'number' &&
-    Number.isFinite(slippage)
-  );
-};
-
-export const canExecutePortfolioQuote = (quote: PortfolioQuote): boolean => {
-  if (canExecuteDeferredKeychainSwapQuote(quote)) {
-    return true;
-  }
-
-  if (quote.executionType === 'in_app') {
-    return Boolean(quote.transaction);
-  }
-
-  return quote.executionType === 'redirect' || Boolean(quote.redirectUrl);
-};
-
-const resolveSafePortfolioExternalUrl = (
-  url: string | null | undefined,
-  allowMailto = false,
-): string | null => {
-  const trimmedUrl = url?.trim();
-  if (!trimmedUrl) {
-    return null;
-  }
-
-  try {
-    const parsedUrl = new URL(trimmedUrl);
-    const isAllowed =
-      parsedUrl.protocol === 'https:' ||
-      (allowMailto &&
-        parsedUrl.protocol === 'mailto:' &&
-        Boolean(parsedUrl.pathname.trim()));
-    return isAllowed ? trimmedUrl : null;
-  } catch {
-    return null;
-  }
-};
+export const canExecutePortfolioQuote = canExecuteSharedPortfolioQuote;
 
 export const resolvePortfolioExecutionRedirectUrl = (
   execution: PortfolioExecution,
   quote?: PortfolioQuote,
-): string | null =>
-  resolveSafePortfolioExternalUrl(
-    execution.redirectUrl ?? quote?.redirectUrl ?? null,
-  );
+): string | null => resolveSharedExecutionRedirectUrl(execution, quote);
 
-export const resolveExecutablePortfolioQuoteId = (
-  quotes: PortfolioQuote[],
-  preferredQuoteId?: string,
-): string => {
-  if (preferredQuoteId) {
-    const preferredQuote = quotes.find(
-      (quote) => quote.quoteId === preferredQuoteId,
-    );
-    if (preferredQuote && canExecutePortfolioQuote(preferredQuote)) {
-      return preferredQuoteId;
-    }
-  }
-
-  return (
-    quotes.find((quote) => canExecutePortfolioQuote(quote))?.quoteId ??
-    quotes[0]?.quoteId ??
-    ''
-  );
-};
+export const resolveExecutablePortfolioQuoteId = resolveSharedExecutablePortfolioQuoteId;
 
 export class PortfolioApiError extends Error {
   readonly code?: string;
@@ -196,9 +85,6 @@ export type PortfolioLocalizedMessage = {
   fillAmount?: string;
 };
 
-const parseComparableAmount = (value: string): number =>
-  Number(value.replace(/,/g, '').trim());
-
 /**
  * Whether the user can fill the form with a quote minimum amount.
  * When PORTFOLIO_SKIP_BALANCE_CHECK is enabled, balance is not required.
@@ -212,28 +98,12 @@ export const canFillPortfolioMinimumAmount = ({
   fillAmount: string | undefined;
   availableBalance: string | null | undefined;
   skipBalanceCheck?: boolean;
-}): boolean => {
-  if (!fillAmount?.trim()) {
-    return false;
-  }
-
-  if (skipBalanceCheck) {
-    return true;
-  }
-
-  if (availableBalance == null || availableBalance.trim() === '') {
-    return false;
-  }
-
-  const minimum = parseComparableAmount(fillAmount);
-  const balance = parseComparableAmount(availableBalance);
-
-  return (
-    Number.isFinite(minimum) &&
-    Number.isFinite(balance) &&
-    balance >= minimum
-  );
-};
+}): boolean =>
+  canFillSharedPortfolioMinimumAmount({
+    fillAmount,
+    availableBalance,
+    skipBalanceCheck,
+  });
 
 const parsePortfolioApiErrorPayload = (payload: unknown): PortfolioApiError => {
   const body =
@@ -259,45 +129,7 @@ const withFillAmount = (
 ): PortfolioLocalizedMessage =>
   fillAmount ? { ...message, fillAmount } : message;
 
-export const resolvePortfolioQuoteAmountHint = (
-  amountHints: PortfolioQuoteAmountHints | null | undefined,
-): PortfolioLocalizedMessage | null => {
-  const nextUnlock = amountHints?.nextUnlock;
-  if (!nextUnlock?.amount.trim()) {
-    return null;
-  }
-
-  const providerId = nextUnlock.providers[0];
-  const namedProvider =
-    nextUnlock.additionalProviderCount === 1 && providerId
-      ? amountHints?.blocked.find((entry) => entry.provider.id === providerId)
-          ?.provider
-      : undefined;
-  const providerLabel =
-    namedProvider?.name?.trim() ||
-    namedProvider?.id.replace(/_/g, ' ') ||
-    '';
-
-  if (providerLabel) {
-    return {
-      key:
-        nextUnlock.direction === 'decrease'
-          ? 'portfolio_amount_hint_decrease_provider'
-          : 'portfolio_amount_hint_increase_provider',
-      params: [nextUnlock.amount, providerLabel],
-      fillAmount: nextUnlock.amount,
-    };
-  }
-
-  return {
-    key:
-      nextUnlock.direction === 'decrease'
-        ? 'portfolio_amount_hint_decrease'
-        : 'portfolio_amount_hint_increase',
-    params: [nextUnlock.amount, String(nextUnlock.additionalProviderCount)],
-    fillAmount: nextUnlock.amount,
-  };
-};
+export const resolvePortfolioQuoteAmountHint = resolveSharedPortfolioQuoteAmountHint;
 
 export const resolvePortfolioAmountQuoteError = (
   error: unknown,

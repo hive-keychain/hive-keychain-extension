@@ -115,6 +115,26 @@ describe('PortfolioHistoryPaginationUtils', () => {
   });
 
   describe('appendPortfolioHistoryPage', () => {
+    it('keeps already-loaded versions on overlap but accepts a newer page-one version', () => {
+      const loaded = createHistoryItem('same', { status: 'pending' });
+      const refreshed = createHistoryItem('same', { status: 'completed' });
+      const older = createHistoryItem('older');
+      const next = [refreshed, older, createHistoryItem('older')];
+      const appended = PortfolioHistoryPaginationUtils.appendPortfolioHistoryPage(
+        [loaded],
+        next,
+      );
+      expect(appended).toEqual([loaded, older]);
+      expect(
+        PortfolioHistoryPaginationUtils.mergePortfolioHistoryPageOne(
+          appended,
+          [refreshed, loaded],
+          2,
+        ),
+      ).toEqual([refreshed, older]);
+      expect(next).toHaveLength(3);
+    });
+
     it('appends the next page and skips ids already loaded', () => {
       const current = [createHistoryItem('a'), createHistoryItem('b')];
       const nextPage = [

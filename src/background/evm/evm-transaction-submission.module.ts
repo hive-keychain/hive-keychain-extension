@@ -6,9 +6,18 @@ import {
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
-import { EvmGasPriceErrorUtils } from '@popup/evm/utils/evm-gas-price-error.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import { ethers, TransactionReceipt, TransactionResponse } from 'ethers';
+import {
+  blocksNonceReservation,
+  getNextSubmissionNonce,
+  getRejectedSubmissionSuffix,
+  getSubmissionAtNonce,
+  hasLaterCommittedReplacement,
+  hasSameSubmissionCall,
+  isSubmissionFinished,
+  matchesReservedTransaction,
+} from 'hive-keychain-commons/lib/evm/transaction-submission.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { EvmCallBatchValidationUtils as Validation } from 'src/utils/evm/evm-call-batch-validation.utils';
 import Logger from 'src/utils/logger.utils';
@@ -49,17 +58,13 @@ const getProvider = async (chainId: string) => {
   return EthersUtils.getProvider(chain);
 };
 
-const isFinished = (record: EvmTransactionSubmission) =>
-  record.transactions?.every(
-    (transaction) => transaction.receipt || transaction.failed,
-  ) === true;
-
 const prune = (records: EvmTransactionSubmission[]) => {
   for (let index = records.length - 1; index >= 0; index--) {
     const record = records[index];
     if (
       (!record.transactions && record.expiresAt < Date.now()) ||
-      (isFinished(record) && record.createdAt + RETENTION_MS < Date.now())
+      (isSubmissionFinished(record) &&
+        record.createdAt + RETENTION_MS < Date.now())
     ) {
       records.splice(index, 1);
     }
@@ -102,32 +107,14 @@ const reserve = async (
         record.from === from.toLowerCase() && record.chainId === chainId,
     );
     // An unsigned lease or an uncertain broadcast must be resolved before more transactions are signed.
-    if (
-      related.some(
-        (record) =>
-          !record.transactions ||
-          record.transactions.some(
-            (transaction) =>
-              !transaction.broadcast &&
-              !transaction.nonceConsumed &&
-              !transaction.receipt &&
-              !transaction.failed,
-          ),
-      )
-    )
+    if (related.some(blocksNonceReservation))
       throw Validation.error(
         -32002,
         'Another transaction is being submitted for this account',
       );
     const provider = await getProvider(chainId);
-    let nonce = await provider.getTransactionCount(from, 'pending');
-    for (const record of related) {
-      record.transactions?.forEach((transaction, index) => {
-        if (!transaction.failed)
-          nonce = Math.max(nonce, record.nonce + index + 1);
-      });
-    }
-    if (forcedNonce !== undefined) nonce = forcedNonce;
+    const pendingNonce = await provider.getTransactionCount(from, 'pending');
+    const nonce = forcedNonce ?? getNextSubmissionNonce(pendingNonce, related);
     if (!Number.isSafeInteger(nonce + count))
       throw Validation.error(-32602, 'Nonce exceeds supported range');
     const token = ethers.hexlify(ethers.randomBytes(32));
@@ -189,9 +176,7 @@ const commit = async (
       const transaction = ethers.Transaction.from(raw);
       if (
         !transaction.isSigned() ||
-        transaction.from?.toLowerCase() !== record.from ||
-        transaction.chainId !== BigInt(record.chainId) ||
-        transaction.nonce !== record.nonce + index
+        !matchesReservedTransaction(record, index, transaction)
       ) {
         throw Validation.error(
           -32602,
@@ -217,21 +202,11 @@ const toReceipt = (receipt: TransactionReceipt): EvmCallReceipt => ({
   transactionHash: receipt.hash,
 });
 
-const hasSameCall = (original: string, replacement: string): boolean => {
-  const first = ethers.Transaction.from(original);
-  const second = ethers.Transaction.from(replacement);
-  return (
-    first.to === second.to &&
-    first.value === second.value &&
-    first.data === second.data
-  );
-};
-
 const reconcileJournal = async (): Promise<void> =>
   withJournal(async (records) => {
     prune(records);
     for (const record of records) {
-      if (!record.transactions || isFinished(record)) continue;
+      if (!record.transactions || isSubmissionFinished(record)) continue;
       try {
         const provider = await getProvider(record.chainId);
         for (let index = 0; index < record.transactions.length; index++) {
@@ -259,15 +234,11 @@ const reconcileJournal = async (): Promise<void> =>
             transaction.nonceConsumed = true;
             let replacementReceipt: TransactionReceipt | null = null;
             for (const candidate of records) {
-              if (
-                candidate.from !== record.from ||
-                candidate.chainId !== record.chainId
-              )
-                continue;
-              const replacement =
-                candidate.transactions?.[
-                  record.nonce + index - candidate.nonce
-                ];
+              const replacement = getSubmissionAtNonce(
+                candidate,
+                record,
+                index,
+              );
               if (
                 !replacement ||
                 replacement.hash === transaction.hash ||
@@ -279,7 +250,12 @@ const reconcileJournal = async (): Promise<void> =>
                 replacement.hash,
               );
               if (candidateReceipt) {
-                if (hasSameCall(transaction.raw, replacement.raw))
+                if (
+                  hasSameSubmissionCall(
+                    ethers.Transaction.from(transaction.raw),
+                    ethers.Transaction.from(replacement.raw),
+                  )
+                )
                   replacementReceipt = candidateReceipt;
                 else transaction.failed = true;
                 break;
@@ -301,19 +277,7 @@ const reconcileJournal = async (): Promise<void> =>
             continue;
           }
           // A committed replacement owns this nonce. Never race it by rebroadcasting the old transaction.
-          const replacement = records.some(
-            (candidate) =>
-              candidate !== record &&
-              records.indexOf(candidate) > records.indexOf(record) &&
-              candidate.from === record.from &&
-              candidate.chainId === record.chainId &&
-              candidate.transactions?.[
-                record.nonce + index - candidate.nonce
-              ] &&
-              !candidate.transactions[record.nonce + index - candidate.nonce]
-                .failed,
-          );
-          if (replacement) continue;
+          if (hasLaterCommittedReplacement(records, record, index)) continue;
           if (!transaction.raw) continue;
           try {
             const response = await provider.broadcastTransaction(
@@ -323,20 +287,13 @@ const reconcileJournal = async (): Promise<void> =>
             transaction.broadcast = true;
             await save(records);
           } catch (error) {
-            const code = (error as { code?: string }).code;
-            if (
-              [
-                'INSUFFICIENT_FUNDS',
-                'INVALID_ARGUMENT',
-                'CALL_EXCEPTION',
-                'REPLACEMENT_UNDERPRICED',
-              ].includes(code ?? '') ||
-              EvmGasPriceErrorUtils.isInsufficientGasPriceError(error)
-            ) {
-              // A definite pre-broadcast failure stops the unsubmitted suffix. Submitted calls remain tracked.
-              for (const remaining of record.transactions.slice(index)) {
-                if (!remaining.broadcast) remaining.failed = true;
-              }
+            const rejected = getRejectedSubmissionSuffix(
+              record.transactions,
+              index,
+              error,
+            );
+            if (rejected) {
+              for (const remaining of rejected) remaining.failed = true;
               await save(records);
             }
             // Timeouts, nonce errors and 'already known' are ambiguous; reconcile the same hashes next time.
@@ -350,7 +307,7 @@ const reconcileJournal = async (): Promise<void> =>
       }
     }
     await save(records);
-    if (!records.some((record) => !isFinished(record)))
+    if (!records.some((record) => !isSubmissionFinished(record)))
       await chrome.alarms.clear(ALARM);
   });
 
@@ -398,7 +355,7 @@ const getStatus = async (
   const successCount = transactions.filter(
     (transaction) => transaction.receipt?.status === '0x1',
   ).length;
-  const status = !isFinished(record)
+  const status = !isSubmissionFinished(record)
     ? 100
     : successCount === record.count
     ? 200

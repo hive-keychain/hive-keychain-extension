@@ -28,6 +28,7 @@ import {
   ChainType,
   EvmChain,
 } from '@popup/multichain/interfaces/chains.interface';
+import { mergeHistoryEvents } from 'hive-keychain-commons/lib/evm/history-events.utils';
 import Logger from 'src/utils/logger.utils';
 
 const EMPTY_EVM_HISTORY: EvmUserHistory = {
@@ -113,10 +114,6 @@ const dispatchEvmActiveAccountIdentity = (
   });
 };
 
-const getHistoryEventKey = (event: EvmUserHistory['events'][number]) => {
-  return `${event.transactionHash.toLowerCase()}-${event.transactionIndex}`;
-};
-
 const waitForAdditionalAssetLoads = async (loads: unknown[]) => {
   await Promise.all(
     loads.map((load) =>
@@ -127,34 +124,16 @@ const waitForAdditionalAssetLoads = async (loads: unknown[]) => {
   );
 };
 
-const sortHistoryEvents = (events: EvmUserHistory['events']) => {
-  return [...events].sort((a, b) => {
-    if (a.timestamp !== b.timestamp) return b.timestamp - a.timestamp;
-    if (a.blockNumber !== b.blockNumber) return b.blockNumber - a.blockNumber;
-    return b.transactionIndex - a.transactionIndex;
-  });
-};
-
 const mergeEvmHistory = (
   currentHistory: EvmUserHistory,
   nextHistory: EvmUserHistory,
-) => {
-  const currentEvents = currentHistory?.events ?? [];
-  const mergedEvents = [...currentEvents];
-  const eventKeys = new Set(currentEvents.map(getHistoryEventKey));
-
-  for (const event of nextHistory.events ?? []) {
-    const eventKey = getHistoryEventKey(event);
-    if (eventKeys.has(eventKey)) continue;
-    eventKeys.add(eventKey);
-    mergedEvents.push(event);
-  }
-
-  return {
-    ...nextHistory,
-    events: sortHistoryEvents(mergedEvents),
-  };
-};
+) => ({
+  ...nextHistory,
+  events: mergeHistoryEvents(
+    currentHistory?.events ?? [],
+    nextHistory.events ?? [],
+  ),
+});
 
 const mapDiscoveredNftsResponseToActiveAccountNfts = async (
   response: DiscoveredNftsResponse,

@@ -15,6 +15,7 @@ import {
   PortfolioQuote,
 } from 'src/portfolio/portfolio-api.interface';
 import { PortfolioFlowUtils } from 'src/portfolio/portfolio-flow.utils';
+import { getRequiredErc20Approval } from 'hive-keychain-commons/lib/portfolio/portfolio-rules.utils';
 
 export type PortfolioRequiredApproval = {
   spender: string;
@@ -46,7 +47,6 @@ const getRequiredApproval = async (
   if (!approval?.spender || !approval.amount || !tokenAddress) {
     return null;
   }
-
   const requiredAmount = BigInt(approval.amount);
   if (requiredAmount <= BigInt(0)) {
     return null;
@@ -58,15 +58,12 @@ const getRequiredApproval = async (
     tokenAddress,
     approval.spender,
   );
-  if (BigInt(allowance) >= requiredAmount) {
-    return null;
-  }
-
-  return {
+  return getRequiredErc20Approval({
     spender: approval.spender,
     amount: approval.amount,
     tokenAddress,
-  };
+    allowance: BigInt(allowance),
+  });
 };
 
 const buildApproveTransactionData = (

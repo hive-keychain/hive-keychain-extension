@@ -1,4 +1,6 @@
+import { EvmTransactionType } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
+import { EvmRpcUrlUtils } from '@popup/evm/utils/evm-rpc-url.utils';
 import { EvmRpcUtils } from '@popup/evm/utils/evm-rpc.utils';
 import {
   ChainType,
@@ -24,15 +26,15 @@ jest.mock('ethers', () => {
   };
 });
 
-const chain = {
+const chain: EvmChain = {
   chainId: '0x1',
   name: 'Ethereum',
   type: ChainType.EVM,
   mainToken: 'ETH',
   logo: '',
   rpcs: [{ url: 'https://default.rpc', isDefault: true }],
-  defaultTransactionType: 'EIP_1559',
-} as EvmChain;
+  defaultTransactionType: EvmTransactionType.EIP_1559,
+};
 
 describe('EvmRpcUtils HTTPS validation', () => {
   beforeEach(() => {
@@ -44,6 +46,22 @@ describe('EvmRpcUtils HTTPS validation', () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
+
+  it.each([
+    [' HTTPS://rpc.example/path?v=1 ', true, true, false],
+    ['HTTP://[::1]:8545', false, true, true],
+    ['https://', false, false, false],
+    ['https://rpc.example:65536', false, false, false],
+    ['//rpc.example/path', false, false, false],
+    ['wss://rpc.example', false, false, false],
+  ] as const)(
+    'applies dapp and manual URL policies to %s',
+    (url, https, manual, http) => {
+      expect(EvmRpcUrlUtils.isValidHttpsRpcUrl(url)).toBe(https);
+      expect(EvmRpcUrlUtils.isValidHttpOrHttpsRpcUrl(url)).toBe(manual);
+      expect(EvmRpcUrlUtils.isHttpRpcUrl(url)).toBe(http);
+    },
+  );
 
   it('rejects invalid active RPCs before storage or provider updates', async () => {
     const getStorageSpy = jest.spyOn(
@@ -239,6 +257,25 @@ describe('EvmRpcUtils HTTPS validation', () => {
     jest.advanceTimersByTime(500);
     await expect(result).resolves.toBe(true);
   });
+
+  it.each([
+    ['0XAb', true],
+    ['0x0ab', false],
+    ['171', false],
+    ['0xab ', false],
+    [171, false],
+    [null, false],
+  ] as const)(
+    'compares the eth_chainId response %p without numeric coercion',
+    async (reported, matches) => {
+      mockJsonRpcProviderSend.mockResolvedValue(reported);
+
+      await expect(
+        EvmRpcUtils.isValidRpcForChainId('https://rpc.example.com', '0xab'),
+      ).resolves.toBe(matches);
+      expect(mockJsonRpcProviderDestroy).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('rejects HTTPS RPCs when eth_chainId times out', async () => {
     jest.useFakeTimers();

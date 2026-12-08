@@ -8,7 +8,12 @@ import { BaseCurrencies } from '@popup/hive/utils/currency.utils';
 import TokensUtils from '@popup/hive/utils/tokens.utils';
 import TransferUtils from '@popup/hive/utils/transfer.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
-import { Asset, IStep, ISwap, SwapStatus } from 'hive-keychain-commons';
+import { Asset, IStep, ISwap } from 'hive-keychain-commons';
+import {
+  buildHiveSwapEstimatePath,
+  buildHiveSwapSaveBody,
+  shouldIncludeHiveSwapHistoryItem,
+} from 'hive-keychain-commons/lib/hive/hive-swap.utils';
 import FormatUtils from 'src/utils/format.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
@@ -87,10 +92,9 @@ const getEstimate = async (
   amount: string,
   handleErrors: () => void,
 ) => {
-  if (startToken && endToken && amount.length && parseFloat(amount) > 0) {
-    const res = await KeychainSwapApi.get(
-      `token-swap/estimate/${startToken}/${endToken}/${parseFloat(amount)}`,
-    );
+  const estimatePath = buildHiveSwapEstimatePath(startToken, endToken, amount);
+  if (estimatePath) {
+    const res = await KeychainSwapApi.get(estimatePath);
 
     if (res.error) {
       handleErrors();
@@ -111,16 +115,19 @@ const saveEstimate = async (
   partnerFee?: number,
   partnerUsername?: string,
 ): Promise<string> => {
-  const response = await KeychainSwapApi.post(`token-swap/estimate/save`, {
-    slipperage,
-    steps,
-    startToken,
-    endToken,
-    amount,
-    username,
-    partnerFee,
-    partnerUsername,
-  });
+  const response = await KeychainSwapApi.post(
+    `token-swap/estimate/save`,
+    buildHiveSwapSaveBody({
+      steps,
+      slipperage,
+      startToken,
+      endToken,
+      amount,
+      username,
+      partnerFee,
+      partnerUsername,
+    }),
+  );
   if (response.error) {
     throw response.error;
   } else {
@@ -174,7 +181,7 @@ const retrieveSwapHistory = async (username: string): Promise<ISwap[]> => {
   }
   const swaps = [];
   for (const s of res.result) {
-    if (s.status === SwapStatus.PENDING && !s.transferInitiated) continue;
+    if (!shouldIncludeHiveSwapHistoryItem(s)) continue;
     swaps.push({
       ...s,
       amount: FormatUtils.withCommas(Number(s.amount).toString(), 3, true),

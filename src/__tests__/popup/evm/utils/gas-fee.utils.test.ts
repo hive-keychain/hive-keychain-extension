@@ -8,6 +8,7 @@ import {
   ProviderTransactionData,
 } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
+import { EvmTransactionsUtils } from '@popup/evm/utils/evm-transactions.utils';
 import { EvmRequestsUtils } from '@popup/evm/utils/evm-requests.utils';
 import { RpcGasFeeEstimator } from '@popup/evm/utils/rpc-gas-fee-estimator.utils';
 import {
@@ -51,6 +52,62 @@ const fallbackShapedFee = (): GasFeeEstimationBase => ({
   gasPriceInGwei: new Decimal(0),
   icon: SVGIcons.EVM_GAS_FEE_CUSTOM,
   name: 'popup_html_evm_custom_gas_fee_custom',
+});
+
+describe('RPC fee parity', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    {
+      type: EvmTransactionType.LEGACY,
+      estimated: '170.2360659146047488',
+      maximum: '170.2360659146047488',
+      display: '170.23606591',
+      signedWei: 8106479329266893n,
+    },
+    {
+      type: EvmTransactionType.EIP_1559,
+      estimated: '189.151184370560832',
+      maximum: '208.0663028055169152',
+      display: '189.15118437',
+      signedWei: 9907919181215092n,
+    },
+  ])(
+    'preserves sampled wei rounding in the fees used for signing ($type)',
+    async ({ type, estimated, maximum, display, signedWei }) => {
+      // The extension historically converts the RPC sample through Number first.
+      const sample = 9007199254740993n;
+      jest.spyOn(EthersUtils, 'getGasLimit').mockResolvedValue(21000);
+      jest.spyOn(EthersUtils, 'getProvider').mockResolvedValue({
+        getBlock: async () => ({ baseFeePerGas: sample }),
+        getFeeData: async () => ({ gasPrice: sample }),
+        send: async () => '0x1',
+      } as any);
+      const result = await GasFeeUtils.estimate(
+        { isCustom: true } as EvmChain,
+        '0x1',
+        type,
+        1,
+        21000,
+      );
+      const fee = result.suggested!;
+      expect(fee.estimatedFeeInEth.toString()).toBe(estimated);
+      expect(fee.maxFeeInEth.toString()).toBe(maximum);
+      expect(GasFeeUtils.formatGasFeeValue(fee.estimatedFeeInEth)).toBe(
+        display,
+      );
+      const signedPrice =
+        type === EvmTransactionType.EIP_1559
+          ? fee.maxFeePerGasInGwei!
+          : fee.gasPriceInGwei!;
+      expect(EvmTransactionsUtils.getWeiFromGwei(signedPrice)).toBe(signedWei);
+      if (type === EvmTransactionType.EIP_1559) {
+        expect(
+          EvmTransactionsUtils.getWeiFromGwei(fee.priorityFeeInGwei!),
+        ).toBe(1000000n);
+      }
+    },
+  );
 });
 
 describe('GasFeeUtils', () => {

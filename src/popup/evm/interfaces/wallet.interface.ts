@@ -1,17 +1,16 @@
 import { EvmAddressType } from '@popup/evm/interfaces/evm-addresses.interface';
 import { HDNodeWallet, Wallet } from 'ethers';
+import {
+  EvmAccountSource,
+  EvmLedgerDerivationMode,
+} from 'hive-keychain-commons/lib/evm/public-account.interface';
+import type {
+  EvmAccountMetadata,
+  EvmAccountPublic,
+} from 'hive-keychain-commons/lib/evm/public-account.interface';
 
-export enum EvmAccountSource {
-  SEED = 'seed',
-  LEDGER = 'ledger',
-  IMPORTED = 'imported',
-}
-
-export enum EvmLedgerDerivationMode {
-  BIP44 = 'bip44',
-  LEDGER_LIVE = 'ledger_live',
-  LEGACY = 'legacy',
-}
+export { EvmAccountSource, EvmLedgerDerivationMode };
+export type { EvmAccountPublic };
 
 export type EvmLedgerWallet = {
   address: string;
@@ -37,14 +36,7 @@ export type StoredSeed = {
   nickname?: string;
   accounts: StoredEvmWalletAddress[];
 };
-export type StoredEvmWalletAddress = {
-  id: number;
-  path: string;
-  address?: string;
-  order?: number;
-  hide?: boolean;
-  nickname?: string;
-};
+export type StoredEvmWalletAddress = EvmAccountMetadata;
 
 export type StoredEvmLedgerAccount = StoredEvmWalletAddress & {
   address: string;
@@ -76,21 +68,9 @@ export type StoredEvmAccountSource =
   | StoredEvmLedgerWalletSource
   | StoredEvmImportedWalletSource;
 
-export type EvmAccount = StoredEvmWalletAddress & {
+export type EvmAccount = Omit<EvmAccountPublic, 'address'> & {
+  address?: string;
   wallet: EvmWallet;
-  seedId: number;
-  seedNickname?: string;
-  derivationMode?: EvmLedgerDerivationMode;
-  source: EvmAccountSource;
-};
-
-/** Dialog IPC / UI row: same metadata as EvmAccount but no signing material. */
-export type EvmAccountPublic = StoredEvmWalletAddress & {
-  address: string;
-  seedId: number;
-  seedNickname?: string;
-  derivationMode?: EvmLedgerDerivationMode;
-  source: EvmAccountSource;
 };
 
 export type EvmAccountOrPublic = EvmAccount | EvmAccountPublic;

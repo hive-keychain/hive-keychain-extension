@@ -5,37 +5,26 @@ import {
   EvmErc721TokenCollectionItem,
 } from '@popup/evm/interfaces/active-account.interface';
 import { EVMSmartContractType } from '@popup/evm/interfaces/evm-tokens.interface';
-
-const isErc1155Item = (
-  item: EvmErc721TokenCollectionItem | EvmErc1155TokenCollectionItem,
-): item is EvmErc1155TokenCollectionItem =>
-  typeof (item as EvmErc1155TokenCollectionItem).balance === 'number';
+import {
+  getCollectionOwnedQuantity as getSharedCollectionOwnedQuantity,
+  getNftContractExplorerUrl,
+  getNftDisplayName as getSharedNftDisplayName,
+  getNftOwnedQuantity as getSharedNftOwnedQuantity,
+  namesMatch,
+} from 'hive-keychain-commons/lib/evm/nft-display.utils';
 
 const getNftOwnedQuantity = (
   item: EvmErc721TokenCollectionItem | EvmErc1155TokenCollectionItem,
-) => (isErc1155Item(item) ? item.balance : 1);
+) => getSharedNftOwnedQuantity(item);
 
 const getCollectionOwnedQuantity = (
   collection: EvmErc721Token | EvmErc1155Token,
-) =>
-  collection.collection.reduce(
-    (total, item) => total + getNftOwnedQuantity(item),
-    0,
-  );
+) => getSharedCollectionOwnedQuantity(collection);
 
 const getNftDisplayName = (
   item: EvmErc721TokenCollectionItem | EvmErc1155TokenCollectionItem,
   collectionName?: string,
-) => {
-  const metadataName = item.metadata.name?.trim();
-  if (metadataName) {
-    return metadataName;
-  }
-  const fallbackCollectionName = collectionName?.trim();
-  return fallbackCollectionName
-    ? `${fallbackCollectionName} #${item.id}`
-    : `#${item.id}`;
-};
+) => getSharedNftDisplayName(item, collectionName);
 
 const formatNftStandard = (type: EVMSmartContractType) => {
   switch (type) {
@@ -47,24 +36,6 @@ const formatNftStandard = (type: EVMSmartContractType) => {
     default:
       return type;
   }
-};
-
-const namesMatch = (nftName: string, collectionName?: string) => {
-  const normalizedCollectionName = collectionName?.trim().toLowerCase();
-  return (
-    !!normalizedCollectionName &&
-    nftName.trim().toLowerCase() === normalizedCollectionName
-  );
-};
-
-const getNftContractExplorerUrl = (
-  explorerBaseUrl: string | undefined,
-  contractAddress: string,
-): string | undefined => {
-  if (!explorerBaseUrl) {
-    return undefined;
-  }
-  return `${explorerBaseUrl.replace(/\/+$/, '')}/token/${contractAddress}`;
 };
 
 export const EvmNftDisplayUtils = {

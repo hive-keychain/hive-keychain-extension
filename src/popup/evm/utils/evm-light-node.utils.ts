@@ -12,170 +12,38 @@ import {
   EvmSmartContractInfoNative,
 } from '@popup/evm/interfaces/evm-tokens.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
+import { evmChainIdToDecimalPathSegment } from 'hive-keychain-commons/lib/evm/chain-id.utils';
+import {
+  createNormalizeDomainForLightNode,
+  normalizeCoingeckoIdFromPayload,
+  normalizeContractFields,
+  normalizeSecurityCheck,
+} from 'hive-keychain-commons/lib/evm/light-node-normalize.utils';
+import {
+  CatchupStatus,
+  PricingStatus,
+  isCatchupStatusPending,
+} from 'hive-keychain-commons/lib/evm/light-node-status.utils';
 import { BaseApi } from 'src/api/base';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import Logger from 'src/utils/logger.utils';
-
 import { fetchGasOracle } from '@popup/evm/utils/evm-gas-oracle.utils';
 
-/** Direct light-node routes expect a decimal chain id in the path, not hex (`0x…`). */
-export function evmChainIdToDecimalPathSegment(
-  chainId: string | number,
-): string {
-  if (typeof chainId === 'number' && Number.isFinite(chainId)) {
-    return String(Math.trunc(chainId));
-  }
-  const s = String(chainId).trim();
-  if (/^0x[0-9a-fA-F]+$/i.test(s)) {
-    return BigInt(s).toString();
-  }
-  const n = Number(s);
-  if (Number.isFinite(n)) {
-    return String(Math.trunc(n));
-  }
-  return s;
-}
-
-const normalizeNonEmptyString = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-
-  const normalizedValue = value.trim();
-  return normalizedValue.length ? normalizedValue : undefined;
-};
-
-const normalizeCoingeckoIdFromPayload = (
-  payload: unknown,
-  keys: string[],
-): string | undefined => {
-  const directValue = normalizeNonEmptyString(payload);
-  if (directValue) {
-    return directValue;
-  }
-
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return undefined;
-  }
-
-  const record = payload as Record<string, unknown>;
-  for (const key of keys) {
-    const value = normalizeNonEmptyString(record[key]);
-    if (value) {
-      return value;
-    }
-  }
-
-  return undefined;
-};
-
-const normalizeProxyTarget = (
-  proxyTarget: unknown,
-  depth = 0,
-): string | null => {
-  if (depth > 2 || proxyTarget == null) {
-    return null;
-  }
-
-  if (typeof proxyTarget === 'string') {
-    const normalizedProxyTarget = proxyTarget.trim();
-    return normalizedProxyTarget.length ? normalizedProxyTarget : null;
-  }
-
-  if (Array.isArray(proxyTarget)) {
-    return normalizeProxyTarget(proxyTarget[0], depth + 1);
-  }
-
-  if (typeof proxyTarget === 'object') {
-    const nestedProxyTarget = proxyTarget as Record<string, unknown>;
-    for (const key of ['target', 'proxyTarget', 'address']) {
-      if (key in nestedProxyTarget) {
-        return normalizeProxyTarget(nestedProxyTarget[key], depth + 1);
-      }
-    }
-  }
-
-  return null;
-};
-
-const normalizeSecurityCheck = (
-  payload: unknown,
-): EvmLightNodeSecurityCheck | undefined => {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return undefined;
-  }
-  const record = payload as Record<string, unknown>;
-  if (typeof record.isMalicious !== 'boolean') {
-    return undefined;
-  }
-  const reasons = Array.isArray(record.reasons)
-    ? record.reasons.filter(
-        (reason): reason is string => typeof reason === 'string',
-      )
-    : [];
-  const isRugPullReason = Array.isArray(record.isRugPullReason)
-    ? record.isRugPullReason.filter(
-        (reason): reason is string => typeof reason === 'string',
-      )
-    : undefined;
-  return {
-    isMalicious: record.isMalicious,
-    reasons,
-    stale: record.stale === true,
-    ...(record.isRugPull === true ? { isRugPull: true } : {}),
-    ...(isRugPullReason?.length ? { isRugPullReason } : {}),
-  };
+export { evmChainIdToDecimalPathSegment } from 'hive-keychain-commons/lib/evm/chain-id.utils';
+export {
+  CatchupStatus,
+  PricingStatus,
+  isCatchupStatusPending,
 };
 
 const normalizeContract = (
   contract: EvmLightNodeContractResponse,
-): EvmLightNodeContractResponse => {
-  const proxyTarget =
-    normalizeProxyTarget(contract.proxyTarget) ??
-    (contract.proxyTargetAddress?.trim() || null);
-  return {
-    ...contract,
-    proxyTarget: proxyTarget || null,
-    security: normalizeSecurityCheck(contract.security) ?? contract.security,
-  };
-};
+): EvmLightNodeContractResponse =>
+  normalizeContractFields(contract) as EvmLightNodeContractResponse;
 
 /** Aligns with evm-light-node `normalizeDomainInput` for GET /domain/:domain */
-export const normalizeDomainForLightNode = (
-  rawDomain: string | undefined,
-): string | null => {
-  if (!rawDomain?.trim()) {
-    return null;
-  }
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawDomain.trim());
-  } catch {
-    decoded = rawDomain.trim();
-  }
-  if (!decoded) {
-    return null;
-  }
-
-  let hostname: string;
-  try {
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(decoded)) {
-      hostname = new URL(decoded).hostname;
-    } else if (decoded.startsWith('//')) {
-      hostname = new URL(`https:${decoded}`).hostname;
-    } else {
-      hostname = new URL(`https://${decoded}`).hostname;
-    }
-  } catch {
-    return null;
-  }
-
-  const normalized = hostname.toLowerCase().replace(/\.$/, '');
-  if (!normalized || normalized.length > 253) {
-    return null;
-  }
-  return normalized;
-};
+export const normalizeDomainForLightNode =
+  createNormalizeDomainForLightNode(URL);
 
 const getLightNodeSecurity = async (
   path: string,
@@ -333,24 +201,6 @@ export type LightNodeHistoryDetailItem = HistoryDetailItem;
 export type LightNodeHistoryFlow = HistoryFlow;
 export type LightNodeHistoryFlowWithMeta = HistoryFlowWithMeta;
 export type LightNodeHistoryItem = HistoryItem;
-export enum CatchupStatus {
-  SKIPPED = 'SKIPPED',
-  RUNNING = 'RUNNING',
-  DONE = 'DONE',
-  PARTIAL = 'PARTIAL',
-  ERROR = 'ERROR',
-}
-
-export const isCatchupStatusPending = (
-  catchupStatus?: CatchupStatus | string | null,
-) =>
-  catchupStatus !== CatchupStatus.DONE && catchupStatus !== CatchupStatus.ERROR;
-
-export enum PricingStatus {
-  READY = 'READY',
-  PARTIAL = 'PARTIAL',
-  PENDING = 'PENDING',
-}
 
 export type DiscoveredErc20Token = EvmSmartContractInfoErc20 & {
   balance?: string;

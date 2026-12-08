@@ -20,8 +20,13 @@ import { EvmSettingsUtils } from '@popup/evm/utils/evm-settings.utils';
 import type { EvmSettings } from '@popup/evm/interfaces/evm-settings.interface';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import Decimal from 'decimal.js';
-
+import { mergeHistoryEvents } from 'hive-keychain-commons/lib/evm/history-events.utils';
+import {
+  toKnownHistoryOpName,
+  type KnownHistoryOpName,
+} from 'hive-keychain-commons/lib/evm/history-op-name.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
+
 const LIMIT = 50;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 // Erigon-compatible nodes emit a native coin transfer as an ERC-20 Transfer
@@ -34,34 +39,7 @@ type MintHistoryItemWithNativeAmountPaid = LightNodeHistoryItem & {
   nativeAmountPaid?: string | null;
   nativeAmountPaidWei?: string | null;
 };
-type KnownOpName =
-  | 'NATIVE_SEND'
-  | 'NATIVE_RECEIVE'
-  | 'ERC20_SEND'
-  | 'ERC20_RECEIVE'
-  | 'ERC20_APPROVE'
-  | 'ERC20_MINT'
-  | 'ERC20_BURN'
-  | 'ERC721_SEND'
-  | 'ERC721_RECEIVE'
-  | 'ERC721_APPROVE'
-  | 'ERC721_APPROVE_FOR_ALL'
-  | 'ERC721_MINT'
-  | 'ERC721_BURN'
-  | 'ERC1155_SEND'
-  | 'ERC1155_RECEIVE'
-  | 'ERC1155_APPROVE_FOR_ALL'
-  | 'ERC1155_MINT'
-  | 'ERC1155_BURN'
-  | 'SWAP'
-  | 'AIRDROP_RECEIVE'
-  | 'CONTRACT_CALL'
-  | 'CONTRACT_DEPLOY'
-  | 'ADD_LIQUIDITY'
-  | 'REMOVE_LIQUIDITY'
-  | 'WRAP'
-  | 'UNWRAP'
-  | 'UNKNOWN';
+type KnownOpName = KnownHistoryOpName;
 
 const OUTGOING_OPS = new Set<KnownOpName>([
   'NATIVE_SEND',
@@ -221,40 +199,7 @@ const attachFlowContractAddress = (
   return { ...detail, contractAddress };
 };
 
-export const toKnownOpName = (opName: string): KnownOpName => {
-  const value = (opName || 'UNKNOWN').toUpperCase();
-  const known: KnownOpName[] = [
-    'NATIVE_SEND',
-    'NATIVE_RECEIVE',
-    'ERC20_SEND',
-    'ERC20_RECEIVE',
-    'ERC20_APPROVE',
-    'ERC20_MINT',
-    'ERC20_BURN',
-    'ERC721_SEND',
-    'ERC721_RECEIVE',
-    'ERC721_APPROVE',
-    'ERC721_APPROVE_FOR_ALL',
-    'ERC721_MINT',
-    'ERC721_BURN',
-    'ERC1155_SEND',
-    'ERC1155_RECEIVE',
-    'ERC1155_APPROVE_FOR_ALL',
-    'ERC1155_MINT',
-    'ERC1155_BURN',
-    'SWAP',
-    'AIRDROP_RECEIVE',
-    'CONTRACT_CALL',
-    'CONTRACT_DEPLOY',
-    'ADD_LIQUIDITY',
-    'REMOVE_LIQUIDITY',
-    'WRAP',
-    'UNWRAP',
-  ];
-  return (
-    known.includes(value as KnownOpName) ? value : 'UNKNOWN'
-  ) as KnownOpName;
-};
+export const toKnownOpName = toKnownHistoryOpName;
 
 const formatTokenAmount = (amount: string) =>
   EvmFormatUtils.formatTokenBalance(amount, 8);
@@ -1150,16 +1095,6 @@ const parseHistoryItem = async (
     item,
   );
 
-const sortEvents = (events: EvmUserHistoryItem[]) =>
-  [...events].sort((a, b) => {
-    if (a.timestamp !== b.timestamp) return b.timestamp - a.timestamp;
-    if (a.blockNumber !== b.blockNumber) return b.blockNumber - a.blockNumber;
-    return b.transactionIndex - a.transactionIndex;
-  });
-
-const getEventKey = (item: EvmUserHistoryItem) =>
-  `${item.transactionHash.toLowerCase()}-${item.transactionIndex}`;
-
 const fetchHistory2 = async (
   walletAddress: string,
   chain: EvmChain,
@@ -1202,18 +1137,8 @@ const fetchHistory2 = async (
       parseHistoryItem(item, chain, walletAddress, localAccounts),
     ),
   );
-  const dedupSet = new Set(previousHistory.events.map(getEventKey));
-  const merged = [...previousHistory.events];
-
-  for (const event of parsedItems) {
-    const key = getEventKey(event);
-    if (dedupSet.has(key)) continue;
-    dedupSet.add(key);
-    merged.push(event);
-  }
-
   return {
-    events: sortEvents(merged),
+    events: mergeHistoryEvents(previousHistory.events, parsedItems),
     nextCursor: response.nextCursor,
     fullyFetch:
       !response.nextCursor && !isCatchupStatusPending(response.catchupStatus),

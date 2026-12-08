@@ -9,6 +9,16 @@ import {
 } from '@interfaces/account-selector-order.interface';
 import { LocalAccount } from '@interfaces/local-account.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import {
+  areEvmOrderRefsEqual,
+  buildDefaultDisplayOrder as buildPublicDisplayOrder,
+  evmOrderRef,
+  getDisplayOrderIndices,
+  getOrderRefKey,
+  hiveOrderRef,
+  isEvmOrderRef,
+  mergeDisplayOrder as mergePublicDisplayOrder,
+} from 'hive-keychain-commons/lib/evm/account-selector-order.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 export type AccountSelectorListItem =
@@ -22,41 +32,6 @@ export type AccountSelectorListItem =
       id: string;
       type: ChainType.EVM;
     };
-
-const getOrderRefKey = (ref: AccountSelectorOrderRef) =>
-  ref.type === 'hive'
-    ? `hive:${ref.name}`
-    : `evm:${ref.seedId}-${ref.accountId}`;
-
-const isHiveOrderRef = (
-  ref: AccountSelectorOrderRef,
-): ref is Extract<AccountSelectorOrderRef, { type: 'hive' }> =>
-  ref.type === 'hive';
-
-const isEvmOrderRef = (
-  ref: AccountSelectorOrderRef,
-): ref is Extract<AccountSelectorOrderRef, { type: 'evm' }> =>
-  ref.type === 'evm';
-
-const getEvmOrderRefs = (refs: AccountSelectorOrderRef[]) =>
-  refs.filter(isEvmOrderRef);
-
-const areEvmOrderRefsEqual = (
-  left: AccountSelectorOrderRef[],
-  right: AccountSelectorOrderRef[],
-) => {
-  const leftEvmRefs = getEvmOrderRefs(left);
-  const rightEvmRefs = getEvmOrderRefs(right);
-
-  return (
-    leftEvmRefs.length === rightEvmRefs.length &&
-    leftEvmRefs.every(
-      (ref, index) =>
-        ref.seedId === rightEvmRefs[index].seedId &&
-        ref.accountId === rightEvmRefs[index].accountId,
-    )
-  );
-};
 
 const isStoredDisplayOrderPayload = (
   value: unknown,
@@ -81,16 +56,13 @@ const normalizeDecryptedDisplayOrder = (
   return [];
 };
 
-const hiveRefFromAccount = (account: LocalAccount): AccountSelectorOrderRef => ({
-  type: 'hive',
-  name: account.name,
+const toHiveName = ({ name }: LocalAccount) => name;
+const toEvmSelectorAccount = ({ seedId, id, order }: EvmAccount) => ({
+  seedId,
+  id,
+  order,
 });
-
-const evmRefFromAccount = (account: EvmAccount): AccountSelectorOrderRef => ({
-  type: 'evm',
-  seedId: account.seedId,
-  accountId: account.id,
-});
+const evmRefFromAccount = ({ seedId, id }: EvmAccount) => evmOrderRef(seedId, id);
 
 const buildAccountSelectorListItems = (
   hiveAccounts: LocalAccount[],
@@ -111,110 +83,30 @@ const buildAccountSelectorListItems = (
 const buildDefaultDisplayOrder = (
   hiveAccounts: LocalAccount[],
   evmVisibleAccounts: EvmAccount[],
-): AccountSelectorOrderRef[] => [
-  ...hiveAccounts.map(hiveRefFromAccount),
-  ...[...evmVisibleAccounts]
-    .sort((first, second) => (first.order ?? 0) - (second.order ?? 0))
-    .map(evmRefFromAccount),
-];
+): AccountSelectorOrderRef[] =>
+  buildPublicDisplayOrder(
+    hiveAccounts.map(toHiveName),
+    evmVisibleAccounts.map(toEvmSelectorAccount),
+  );
 
 const mergeDisplayOrder = (
   savedOrder: AccountSelectorOrderRef[],
   hiveAccounts: LocalAccount[],
   evmVisibleAccounts: EvmAccount[],
-): AccountSelectorOrderRef[] => {
-  const hiveByName = new Map(
-    hiveAccounts.map((account) => [account.name, account] as const),
+): AccountSelectorOrderRef[] =>
+  mergePublicDisplayOrder(
+    savedOrder,
+    hiveAccounts.map(toHiveName),
+    evmVisibleAccounts.map(toEvmSelectorAccount),
   );
-  const evmByKey = new Map(
-    evmVisibleAccounts.map(
-      (account) =>
-        [getOrderRefKey(evmRefFromAccount(account)), account] as const,
-    ),
-  );
-
-  const merged: AccountSelectorOrderRef[] = [];
-  const seen = new Set<string>();
-
-  for (const ref of savedOrder) {
-    const key = getOrderRefKey(ref);
-    if (seen.has(key)) {
-      continue;
-    }
-
-    if (isHiveOrderRef(ref) && hiveByName.has(ref.name)) {
-      merged.push(ref);
-      seen.add(key);
-      continue;
-    }
-
-    if (isEvmOrderRef(ref) && evmByKey.has(key)) {
-      merged.push(ref);
-      seen.add(key);
-    }
-  }
-
-  for (const account of hiveAccounts) {
-    const ref = hiveRefFromAccount(account);
-    const key = getOrderRefKey(ref);
-    if (!seen.has(key)) {
-      merged.push(ref);
-      seen.add(key);
-    }
-  }
-
-  for (const account of evmVisibleAccounts) {
-    const ref = evmRefFromAccount(account);
-    const key = getOrderRefKey(ref);
-    if (!seen.has(key)) {
-      merged.push(ref);
-      seen.add(key);
-    }
-  }
-
-  return merged;
-};
 
 const sortListItemsByDisplayOrder = (
   items: AccountSelectorListItem[],
   displayOrder: AccountSelectorOrderRef[],
-): AccountSelectorListItem[] => {
-  const itemByKey = new Map(
-    items.map((item) => {
-      const ref =
-        item.type === ChainType.HIVE
-          ? hiveRefFromAccount(item.account)
-          : evmRefFromAccount(item.account);
-      return [getOrderRefKey(ref), item] as const;
-    }),
+): AccountSelectorListItem[] =>
+  getDisplayOrderIndices(items.map(toOrderRef), displayOrder).map(
+    (index) => items[index],
   );
-
-  const sorted: AccountSelectorListItem[] = [];
-  const seen = new Set<string>();
-
-  for (const ref of displayOrder) {
-    const key = getOrderRefKey(ref);
-    const item = itemByKey.get(key);
-    if (item && !seen.has(key)) {
-      sorted.push(item);
-      seen.add(key);
-    }
-  }
-
-  for (const item of items) {
-    const ref =
-      item.type === ChainType.HIVE
-        ? hiveRefFromAccount(item.account)
-        : evmRefFromAccount(item.account);
-    const key = getOrderRefKey(ref);
-    if (!seen.has(key)) {
-      sorted.push(item);
-      seen.add(key);
-    }
-  }
-
-  return sorted;
-};
 
 const buildOrderedListItems = (
   hiveAccounts: LocalAccount[],
@@ -276,7 +168,7 @@ const reorderHiveAccountsByRefs = (
   const seen = new Set<string>();
 
   for (const ref of orderedRefs) {
-    if (!isHiveOrderRef(ref) || seen.has(ref.name)) {
+    if (ref.type !== 'hive' || seen.has(ref.name)) {
       continue;
     }
     const account = hiveByName.get(ref.name);
@@ -376,7 +268,7 @@ const reencryptDisplayOrder = async (
 
 const toOrderRef = (item: AccountSelectorListItem): AccountSelectorOrderRef =>
   item.type === ChainType.HIVE
-    ? hiveRefFromAccount(item.account)
+    ? hiveOrderRef(item.account.name)
     : evmRefFromAccount(item.account);
 
 const toOrderRefs = (items: AccountSelectorListItem[]): AccountSelectorOrderRef[] =>

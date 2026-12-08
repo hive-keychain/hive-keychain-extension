@@ -19,6 +19,7 @@ import {
   EvmChain,
 } from '@popup/multichain/interfaces/chains.interface';
 import { ChainUtils } from '@popup/multichain/utils/chain.utils';
+import { normalizeEvmChainIdInput } from 'hive-keychain-commons/lib/evm/chain-id.utils';
 import React, { useEffect, useRef, useState } from 'react';
 import { SVGIcons } from 'src/common-ui/icons.enum';
 import { SafeImage } from 'src/common-ui/safe-image/safe-image.component';
@@ -26,16 +27,8 @@ import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
-export const normalizeEvmChainIdInput = (input: string): string => {
-  const trimmed = input.trim();
-  if (/^0x[0-9a-fA-F]+$/.test(trimmed)) {
-    return '0x' + BigInt(trimmed).toString(16);
-  }
-  if (/^[0-9]+$/.test(trimmed)) {
-    return '0x' + BigInt(trimmed).toString(16);
-  }
-  throw new Error('invalid_chain_id');
-};
+
+export { normalizeEvmChainIdInput };
 
 const isValidRpcUrl = (url: string) => {
   try {

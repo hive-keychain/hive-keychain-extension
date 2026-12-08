@@ -52,10 +52,14 @@ import FormatUtils from 'src/utils/format.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
+import { createTokenAddressUtils, filterVisibleTokens, getTotalBalanceInUsd as sumTokenUsdValue, isNativeTokenPlaceholderAddress, mergeCustomErc20TokenInfos as mergeErc20TokenInfos, NATIVE_TOKEN_PLACEHOLDER_ADDRESS, normalizeCustomNftTokenId, normalizeCustomWalletKey, normalizeOptionalCoingeckoId, sortTokensByUsdValue } from 'hive-keychain-commons/lib/evm/token-identity.utils';
+
+const { normalizeCustomTokenAddress } = createTokenAddressUtils({
+  isAddress: ethers.isAddress,
+  getAddress: ethers.getAddress,
+});
 
 const SHORT_BALANCE_DECIMALS = 5;
-const NATIVE_TOKEN_PLACEHOLDER_ADDRESS =
-  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ERC721_INTERFACE_ID = '0x80ac58cd';
 const ERC1155_INTERFACE_ID = '0xd9b67a26';
 const ERC165Abi = [
@@ -86,47 +90,12 @@ const ContractMetadataAbi = [
 
 type ContractProbeResult = 'success' | 'reverted' | 'missing';
 
-const normalizeCustomTokenAddress = (address: string) => {
-  const trimmedAddress = address.trim();
-  if (!trimmedAddress.length) {
-    return '';
-  }
-
-  return ethers.isAddress(trimmedAddress)
-    ? ethers.getAddress(trimmedAddress)
-    : trimmedAddress;
-};
-
-const normalizeOptionalCoingeckoId = (value: string | undefined) => {
-  const normalizedValue = value?.trim();
-  return normalizedValue?.length ? normalizedValue : undefined;
-};
-
 const getPersistedImageUrl = (logo?: string) => {
   if (!logo?.trim()) {
     return logo ?? '';
   }
 
   return ImageUrlUtils.getSafeImageUrl(logo) ?? '';
-};
-
-const isNativeTokenPlaceholderAddress = (address?: string) =>
-  address?.trim().toLowerCase() === NATIVE_TOKEN_PLACEHOLDER_ADDRESS;
-
-const normalizeCustomWalletKey = (walletAddress: string) =>
-  walletAddress.toLowerCase();
-
-const normalizeCustomNftTokenId = (tokenId: string) => {
-  const trimmedTokenId = tokenId.trim();
-  if (!trimmedTokenId.length) {
-    return '';
-  }
-
-  try {
-    return BigInt(trimmedTokenId).toString(10);
-  } catch {
-    return trimmedTokenId;
-  }
 };
 
 /** Native token metadata from chain fields only (no EvmLightNode), for custom chains. */
@@ -364,23 +333,10 @@ const getOwnedCustomNftTokenIds = async (
   return ownershipChecks.filter(Boolean) as string[];
 };
 
-const getTotalBalanceInUsd = (tokens: NativeAndErc20Token[]) => {
-  return tokens.reduce((a, b) => {
-    let price = b.tokenInfo.priceUsd ?? 0;
-
-    const tokenValue =
-      price *
-      Number(
-        ethers.formatUnits(
-          b.balance,
-          b.tokenInfo.type === EVMSmartContractType.ERC20
-            ? Number(b.tokenInfo.decimals)
-            : 18,
-        ),
-      );
-    return a + tokenValue;
-  }, 0);
-};
+const getTotalBalanceInUsd = (tokens: NativeAndErc20Token[]) =>
+  sumTokenUsdValue(tokens, (value, decimals) =>
+    ethers.formatUnits(value, decimals),
+  );
 
 const getTotalBalanceInMainToken = (
   tokens: NativeAndErc20Token[],
@@ -517,68 +473,16 @@ interface EvmTokenSettingsFilterOptions {
   hiddenAutoDetectedTokenAddresses?: string[];
 }
 
-const normalizeTokenFilterAddress = (address: string) =>
-  address.trim().toLowerCase();
-
-const getErc20FilterAddress = (
-  token: NativeAndErc20Token | EvmErc721Token | EvmErc1155Token,
-) => {
-  if (token.tokenInfo.type !== EVMSmartContractType.ERC20) {
-    return '';
-  }
-
-  return normalizeTokenFilterAddress(
-    (token.tokenInfo as EvmSmartContractInfoErc20).contractAddress,
-  );
-};
-
 const filterTokensBasedOnSettings = async (
   tokens: (NativeAndErc20Token | EvmErc721Token | EvmErc1155Token)[],
   options: EvmTokenSettingsFilterOptions = {},
 ) => {
   const evmSettings = await EvmSettingsUtils.getSettings();
-  const hiddenAutoDetectedTokenAddresses = new Set(
-    (options.hiddenAutoDetectedTokenAddresses ?? [])
-      .map(normalizeTokenFilterAddress)
-      .filter(Boolean),
-  );
-  const customTokenAddresses = new Set(
-    (options.customTokenAddresses ?? [])
-      .map(normalizeTokenFilterAddress)
-      .filter(Boolean),
-  );
-
-  return tokens.filter((token) => {
-    if (token.tokenInfo.type === EVMSmartContractType.NATIVE) {
-      return true;
-    }
-
-    const erc20Address = getErc20FilterAddress(token);
-    if (
-      erc20Address &&
-      hiddenAutoDetectedTokenAddresses.has(erc20Address)
-    ) {
-      return false;
-    }
-
-    if (erc20Address && customTokenAddresses.has(erc20Address)) {
-      return true;
-    }
-
-    if (
-      !evmSettings.smartContracts.displayNonVerifiedContracts &&
-      !token.tokenInfo.verifiedContract
-    )
-      return false;
-
-    if (
-      !evmSettings.smartContracts.displayPossibleSpam &&
-      token.tokenInfo.possibleSpam
-    )
-      return false;
-
-    return true;
-  });
+  return filterVisibleTokens(tokens, {
+    displayNonVerifiedContracts:
+      evmSettings.smartContracts.displayNonVerifiedContracts,
+    displayPossibleSpam: evmSettings.smartContracts.displayPossibleSpam,
+  }, options);
 };
 
 const getTokenBalance = async (
@@ -859,40 +763,22 @@ const fetchErc20NameAndDecimalsFromChain = async (
 const mergeCustomErc20TokenInfos = (
   tokenInfos: (EvmSmartContractInfoNative | EvmSmartContractInfoErc20)[],
   customTokenInfos: EvmSmartContractInfoErc20[],
-) => {
-  const existingAddresses = new Set(
-    tokenInfos
-      .filter((tokenInfo) => tokenInfo.type === EVMSmartContractType.ERC20)
-      .map((tokenInfo) =>
-        (tokenInfo as EvmSmartContractInfoErc20).contractAddress.toLowerCase(),
-      ),
-  );
-
-  return [
-    ...tokenInfos,
-    ...customTokenInfos.filter(
-      (tokenInfo) =>
-        !existingAddresses.has(tokenInfo.contractAddress.toLowerCase()),
+) =>
+  mergeErc20TokenInfos(
+    tokenInfos.map((tokenInfo) =>
+      tokenInfo.type === EVMSmartContractType.ERC20
+        ? tokenInfo
+        : { ...tokenInfo, contractAddress: undefined },
     ),
-  ];
-};
+    customTokenInfos,
+  ) as (EvmSmartContractInfoNative | EvmSmartContractInfoErc20)[];
 
 const sortTokens = (tokens: NativeAndErc20Token[]) => {
-  return tokens.sort((tokenA, tokenB) => {
-    const priceA = tokenA.tokenInfo.priceUsd ?? 0;
-    const priceB = tokenB.tokenInfo.priceUsd ?? 0;
-    if (tokenA.tokenInfo.type === EVMSmartContractType.NATIVE) return -1;
-    else if (tokenB.tokenInfo.type === EVMSmartContractType.NATIVE) return 1;
-    else {
-      const tokenAPrice =
-        priceA *
-        Number(ethers.formatUnits(tokenA.balance, tokenA.tokenInfo.decimals));
-      const tokenBPrice =
-        priceB *
-        Number(ethers.formatUnits(tokenB.balance, tokenB.tokenInfo.decimals));
-      return tokenBPrice - tokenAPrice;
-    }
-  });
+  const sorted = sortTokensByUsdValue(tokens, (value, decimals) =>
+    ethers.formatUnits(value, decimals),
+  );
+  tokens.splice(0, tokens.length, ...sorted);
+  return tokens;
 };
 
 const formatTokenValue = (value: number, decimals = 18) => {

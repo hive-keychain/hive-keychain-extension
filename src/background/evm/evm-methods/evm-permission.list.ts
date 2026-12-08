@@ -1,3 +1,1 @@
-export enum EvmRequestPermission {
-  ETH_ACCOUNTS = 'eth_accounts',
-}
+export { EvmRequestPermission } from 'hive-keychain-commons/lib/evm/provider-permission.utils';

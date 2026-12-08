@@ -1,5 +1,10 @@
 import { EvmUserHistoryItemType } from '@popup/evm/interfaces/evm-tokens-history.interface';
-import { EvmTransactionType } from '@popup/evm/interfaces/evm-transactions.interface';
+import {
+  coerceWalletTransactionType,
+  EvmTransactionType,
+  hasUnsupportedTransactionPayload,
+  isBlobOrDelegationTransactionType,
+} from '@popup/evm/interfaces/evm-transactions.interface';
 import { GasFeeEstimationBase } from '@popup/evm/interfaces/gas-fee.interface';
 import { EthersUtils } from '@popup/evm/utils/ethers.utils';
 import { EvmPendingTransactionsNotifications } from '@popup/evm/utils/evm-pending-transactions-notifications.utils';
@@ -11,6 +16,11 @@ import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { ContextType } from '@reference-data/context-type.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import Decimal from 'decimal.js';
+import type { TransactionResponse } from 'ethers';
+import {
+  getTransactionType,
+  getTransactionData,
+} from 'hive-keychain-commons/lib/evm/transaction-data.utils';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
@@ -135,6 +145,97 @@ describe('evm transactions utils', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('distinguishes unsupported provider payloads from obsolete wallet defaults', () => {
+    for (const type of [3, BigInt(4), ' 0004 ', '0x03']) {
+      expect(hasUnsupportedTransactionPayload({ type })).toBe(true);
+    }
+    for (const type of [2, '0X03', '+3', '3.0', '0x', null]) {
+      expect(isBlobOrDelegationTransactionType(type)).toBe(false);
+    }
+    expect(() => isBlobOrDelegationTransactionType(3.5)).toThrow(RangeError);
+    for (const field of [
+      'authorizationList',
+      'blobs',
+      'blobVersionedHashes',
+      'maxFeePerBlobGas',
+    ]) {
+      expect(hasUnsupportedTransactionPayload({ [field]: 0 })).toBe(true);
+      expect(hasUnsupportedTransactionPayload({ [field]: null })).toBe(false);
+    }
+    expect(coerceWalletTransactionType(EvmTransactionType.EIP_7702)).toBe(
+      EvmTransactionType.EIP_1559,
+    );
+    expect(getTransactionType(undefined)).toBeUndefined();
+    expect(getTransactionType(3)).toBe(2);
+    expect(getTransactionType(2, { type: EvmTransactionType.EIP_155 })).toBe(1);
+    expect(getTransactionData(null)).toBeUndefined();
+    expect(getTransactionData('')).toBe('0x');
+    expect(getTransactionData('0x00')).toBe('0x00');
+  });
+
+  it('maps replacement fee data using padded bytes, exact wei and the original fee-field precedence', () => {
+    const tx = {
+      type: 1,
+      from: walletAddress,
+      to: '0xrecipient',
+      nonce: 0,
+      value: BigInt('9007199254740993'),
+      gasLimit: BigInt(21000),
+      data: new Uint8Array([0, 15]),
+      gasPrice: BigInt(15),
+    };
+    const map = (fields: object) =>
+      EvmTransactionsUtils.providerTransactionDataFromResponse(
+        fields as TransactionResponse,
+      );
+    expect(map(tx)).toEqual({
+      from: walletAddress,
+      to: '0xrecipient',
+      nonce: 0,
+      type: EvmTransactionType.LEGACY,
+      data: '0x000f',
+      value: '0x20000000000001',
+      gasLimit: 21000,
+      gasPrice: '0x0f',
+    });
+    expect(
+      map({
+        ...tx,
+        value: BigInt(0),
+        maxFeePerGas: BigInt(1),
+        maxPriorityFeePerGas: BigInt(0),
+      }),
+    ).toEqual({
+      from: walletAddress,
+      to: '0xrecipient',
+      nonce: 0,
+      type: EvmTransactionType.EIP_1559,
+      data: '0x000f',
+      value: '0x00',
+      gasLimit: 21000,
+      maxFeePerGas: '0x01',
+      maxPriorityFeePerGas: '0x00',
+    });
+    expect(map({ type: 2, from: walletAddress, nonce: 0, data: '0x' })).toEqual(
+      {
+        type: EvmTransactionType.EIP_1559,
+        from: walletAddress,
+        nonce: 0,
+        data: '',
+        value: '0x0',
+      },
+    );
+    expect(() => map({ ...tx, value: -BigInt(1) })).toThrow();
+  });
+
+  it('uses the consumer decimal rules for negative, sub-wei and large fee values', () => {
+    expect(EvmTransactionsUtils.getWeiFromGwei('-1')).toBe(BigInt(0));
+    expect(EvmTransactionsUtils.getWeiFromGwei('0.0000000001')).toBe(BigInt(1));
+    expect(EvmTransactionsUtils.getWeiFromGwei('9007199.254740993')).toBe(
+      BigInt('9007199254740993'),
+    );
   });
 
   it('does not read an RPC url when the chain has no rpcs', async () => {
