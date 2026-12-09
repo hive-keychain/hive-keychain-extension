@@ -217,34 +217,155 @@ describe('legacy EVM compatibility', () => {
     expect(page.hiveKeychain?.ethereum).toBe(keychain);
   });
 
-  it('allows a later wallet to define its provider without reclaiming the global', () => {
+  it.each(['ask', 'browser-default'] as const)(
+    'handles Rabby locking the legacy global before Keychain in %s mode',
+    async (mode) => {
+      const page = createPage();
+      const keychain = makeProvider('keychain');
+      const rabby = makeProvider('rabby');
+      const selectedByRabby = makeProvider('rabby-site-choice');
+      const rabbyLegacy = Object.assign(makeProvider('rabby-legacy'), {
+        currentProvider: selectedByRabby,
+      });
+      const legacyGlobal = new Proxy(rabbyLegacy, {
+        get: (target, key, receiver) =>
+          Reflect.get(target.currentProvider ?? target, key, receiver),
+      });
+      Object.defineProperty(page, 'ethereum', { get: () => legacyGlobal });
+      page.rabbyWalletRouter = {
+        rabbyProvider: rabby,
+        rabbyEthereumProvider: rabbyLegacy,
+      };
+
+      ensureProviderCompatibility(page, keychain as unknown as EvmProvider);
+      const request = page.ethereum?.request;
+      const originalRabbyRequest = rabby.request;
+      applyPolicy(page, { mode });
+      page.dispatchEvent(
+        new CustomEvent('eip6963:announceProvider', {
+          detail: { provider: rabby, info: { name: 'Rabby', rdns: 'io.rabby' } },
+        }),
+      );
+      const pick = jest.fn();
+      page.document.addEventListener(LEGACY_WALLET_REQUEST, (event) => {
+        const { id, candidates } = JSON.parse((event as CustomEvent).detail);
+        pick(candidates);
+        page.dispatchEvent(
+          Object.assign(new Event('message'), {
+            source: page,
+            origin: page.location.origin,
+            data: { type: LEGACY_WALLET_RESPONSE, id, value: 0 },
+          }),
+        );
+      });
+      await expect(request?.(accountRequest)).resolves.toEqual([
+        mode === 'ask' ? 'keychain' : 'rabby-site-choice',
+      ]);
+      expect(page.ethereum).toBe(legacyGlobal);
+      if (mode === 'ask') {
+        expect(pick).toHaveBeenCalledWith([
+          expect.objectContaining({ name: 'Hive Keychain' }),
+          expect.objectContaining({ name: 'Rabby' }),
+        ]);
+        expect(selectedByRabby.request).not.toHaveBeenCalled();
+      } else {
+        expect(pick).not.toHaveBeenCalled();
+      }
+      expect(rabby.request).toBe(originalRabbyRequest);
+    },
+  );
+
+  it.each(['ask', 'prefer-keychain'] as const)(
+    'keeps Rabby behind the static Keychain router before %s mode loads',
+    async (mode) => {
+      const page = createPage();
+      const keychain = makeProvider('keychain');
+      const rabby = makeProvider('rabby');
+      const rabbyLegacyProvider = makeProvider('rabby-legacy');
+      const pick = jest.fn();
+      const controller = ensureProviderCompatibility(
+        page,
+        keychain as unknown as EvmProvider,
+      );
+      const router = page.ethereum;
+
+      // Rabby installs its own getter only while the global is configurable.
+      if (Object.getOwnPropertyDescriptor(page, 'ethereum')?.configurable) {
+        Object.defineProperty(page, 'ethereum', {
+          configurable: false,
+          get: () => rabbyLegacyProvider,
+        });
+      } else {
+        page.ethereum = rabbyLegacyProvider;
+      }
+      controller.configure('preferred');
+      expect(page.ethereum).toBe(router);
+      applyPolicy(page, { mode });
+      page.dispatchEvent(
+        new CustomEvent('eip6963:announceProvider', {
+          detail: { provider: rabby, info: { name: 'Rabby', rdns: 'io.rabby' } },
+        }),
+      );
+      page.document.addEventListener(LEGACY_WALLET_REQUEST, (event) => {
+        const { id, kind, candidates } = JSON.parse(
+          (event as CustomEvent).detail,
+        ) as { id: string; kind: string; candidates: LegacyWalletCandidate[] };
+        if (kind !== 'pick') return;
+        pick(candidates);
+        page.dispatchEvent(
+          Object.assign(new Event('message'), {
+            source: page,
+            origin: page.location.origin,
+            data: {
+              type: LEGACY_WALLET_RESPONSE,
+              id,
+              value: candidates.find(({ walletId }) => walletId === 'io.rabby')
+                ?.id,
+            },
+          }),
+        );
+      });
+
+      await expect(page.ethereum?.request(accountRequest)).resolves.toEqual([
+        mode === 'ask' ? 'rabby' : 'keychain',
+      ]);
+      if (mode === 'ask') {
+        expect(pick).toHaveBeenCalledWith([
+          expect.objectContaining({ name: 'Hive Keychain' }),
+          expect.objectContaining({ name: 'Rabby' }),
+        ]);
+      } else {
+        expect(pick).not.toHaveBeenCalled();
+      }
+      expect(rabbyLegacyProvider.request).not.toHaveBeenCalled();
+    },
+  );
+
+  it('exposes a later wallet that assigns its provider in browser-default mode', () => {
     const page = createPage();
     const keychain = makeProvider('keychain') as unknown as EvmProvider;
     const external = makeProvider('external');
     const controller = ensureProviderCompatibility(page, keychain);
-    expect(
-      Object.getOwnPropertyDescriptor(page, 'ethereum')?.configurable,
-    ).toBe(true);
-    Object.defineProperty(page, 'ethereum', {
-      configurable: true,
-      value: external,
-    });
-    controller.configure('preferred');
-    applyPolicy(page, { mode: 'ask' });
+    controller.configure('yielding');
+    page.ethereum = external;
+    expect(page.ethereum).toBe(external);
+    applyPolicy(page, { mode: 'browser-default' });
     expect(page.ethereum).toBe(external);
     expect(external).not.toHaveProperty('providers');
   });
 
-  it('captures ordinary assignments and exposes the unmodified browser wallet in browser-default mode', () => {
+  it('applies a saved site choice in browser-default mode', () => {
     const page = createPage();
     const keychain = makeProvider('keychain') as unknown as EvmProvider;
     const external = makeProvider('external');
-    ensureProviderCompatibility(page, keychain);
+    const controller = ensureProviderCompatibility(page, keychain);
+    const router = page.ethereum;
     page.ethereum = external;
-    expect(page.ethereum?.providers).toEqual([keychain, external]);
-    applyPolicy(page, { mode: 'browser-default' });
+    controller.configure('yielding');
     expect(page.ethereum).toBe(external);
-    expect(external).not.toHaveProperty('providers');
+    applyPolicy(page, { mode: 'browser-default', walletId: 'keychain' });
+    expect(page.ethereum).toBe(router);
+    expect(page.ethereum?.providers).toEqual([keychain, external]);
   });
 
   it('prompts for legacy login and pins calls, address and events to the selected wallet', async () => {

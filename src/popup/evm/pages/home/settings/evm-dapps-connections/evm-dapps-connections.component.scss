@@ -1,3 +1,40 @@
+.evm-dapp-card {
+  @include small-card();
+  box-sizing: border-box;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  padding: 6px;
+  width: 100%;
+}
+
+.evm-dapp-card-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.evm-dapp-card-favicon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.evm-dapp-card-site {
+  @include poppins600(14px);
+  color: var(--main-font-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .evm-dapps-connections-page {
   .evm-dapps-connections-card {
     display: flex;
@@ -17,19 +54,11 @@
   }
 
   .evm-dapps-connections-item {
-    @include small-card();
     align-items: stretch;
     flex-direction: column;
-    gap: 8px;
-    margin: 0;
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
     border: none;
-    color: inherit;
     cursor: pointer;
     text-align: left;
-    padding: 6px;
 
     &:focus {
       outline: none;
@@ -39,14 +68,6 @@
       outline: 2px solid $red;
       outline-offset: -2px;
     }
-  }
-
-  .evm-dapps-connections-item-main {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    width: 100%;
   }
 
   .evm-dapps-connections-actions {
@@ -74,25 +95,6 @@
         white-space: nowrap;
       }
     }
-  }
-
-  .evm-dapps-connections-favicon {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    object-fit: contain;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .evm-dapps-connections-subdomain {
-    @include poppins600(14px);
-    color: var(--main-font-color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .evm-dapps-connections-stale-account {

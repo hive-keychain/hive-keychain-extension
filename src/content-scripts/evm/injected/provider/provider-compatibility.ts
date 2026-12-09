@@ -36,6 +36,10 @@ export type InjectedWindow = Window & {
   ethereum?: LegacyEthereumProvider;
   hiveKeychain?: { ethereum: EvmProvider };
   hiveKeychainEthereum?: EvmProvider;
+  rabbyWalletRouter?: {
+    rabbyProvider?: unknown;
+    rabbyEthereumProvider?: unknown;
+  };
 };
 
 type WalletChoice = {
@@ -276,10 +280,10 @@ const createController = (
     walletId: KEYCHAIN_LEGACY_WALLET_ID,
   });
   let incumbent: LegacyEthereumProvider | undefined;
+  let rabbyLegacyGlobal: LegacyEthereumProvider | undefined;
   let policy: LegacyWalletPolicy | undefined;
   let pendingPolicy: Promise<LegacyWalletPolicy> | undefined;
-  let started = false;
-  let wrapperInstalled = false;
+  let configuredMode: LegacyProviderMode | undefined;
   let discoveryRequested = false;
   const isTopFrame = page.top === page;
 
@@ -320,10 +324,17 @@ const createController = (
       LEGACY_WALLET_PICKER_TIMEOUT + 5000,
       candidates,
     );
+  const useBrowserDefault = () =>
+    policy
+      ? policy.mode === 'browser-default' && !policy.walletId
+      : configuredMode === 'yielding';
   const wrapper = createLegacyWalletProvider(
     keychain,
     getChoices,
-    () => incumbent ?? keychain,
+    () =>
+      (useBrowserDefault() ? rabbyLegacyGlobal : undefined) ??
+      incumbent ??
+      keychain,
     getPolicy,
     pick,
   );
@@ -335,23 +346,63 @@ const createController = (
     }
   };
   const readWrapper = () =>
-    policy?.mode === 'browser-default' && !policy.walletId
-      ? (incumbent ?? wrapper)
-      : wrapper;
-  const applyLegacyProvider = (prefer: boolean) => {
+    useBrowserDefault() ? (incumbent ?? wrapper) : wrapper;
+
+  const routeThroughRabbyLegacyProvider = () => {
+    const globalProvider = readGlobal();
+    const { rabbyProvider, rabbyEthereumProvider } = page.rabbyWalletRouter ?? {};
+    if (
+      !isProvider(rabbyProvider) ||
+      !isProvider(rabbyEthereumProvider) ||
+      rabbyProvider === rabbyEthereumProvider ||
+      !globalProvider ||
+      globalProvider === rabbyProvider ||
+      Object.getOwnPropertyDescriptor(globalProvider, 'request')?.value !==
+        rabbyEthereumProvider.request
+    )
+      return;
+
+    const descriptor = Object.getOwnPropertyDescriptor(
+      rabbyEthereumProvider,
+      'currentProvider',
+    );
+    if (descriptor && (!descriptor.configurable || !descriptor.writable)) return;
+
+    // Rabby's locked global forwards to this slot. Keep its selection for
+    // Browser Default and route through Keychain's picker in the other modes.
+    let rabbySelection: unknown = descriptor?.value;
+    const keychainRouter = new Proxy(wrapper, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(rabbyEthereumProvider, 'currentProvider', {
+      configurable: true,
+      enumerable: descriptor?.enumerable ?? true,
+      get: () => (useBrowserDefault() ? rabbySelection : keychainRouter),
+      set: (provider: unknown) => {
+        rabbySelection = provider;
+      },
+    });
+    rabbyLegacyGlobal = globalProvider;
+    captureIncumbent(rabbyProvider);
+  };
+
+  const installLegacyProvider = () => {
     const descriptor = Object.getOwnPropertyDescriptor(page, 'ethereum');
-    if (wrapperInstalled) return;
-    const current = readGlobal();
-    captureIncumbent(current);
-    if (descriptor?.configurable === false || (current && !prefer)) return;
     try {
+      if (descriptor?.configurable === false) {
+        routeThroughRabbyLegacyProvider();
+        return;
+      }
+      captureIncumbent(readGlobal());
       Object.defineProperty(page, 'ethereum', {
-        configurable: true,
+        configurable: false,
         enumerable: descriptor?.enumerable ?? true,
         get: readWrapper,
         set: captureIncumbent,
       });
-      wrapperInstalled = true;
     } catch {
       // Discovery remains available when the browser or another wallet owns the legacy global.
     }
@@ -390,9 +441,10 @@ const createController = (
       )
         return;
       policy = value;
-      applyLegacyProvider(value.mode !== 'browser-default' || !!value.walletId);
     });
-    applyLegacyProvider(false);
+    // Rabby can run before the dynamically registered mode script. Reserve
+    // the accessor during static bootstrap and accept later wallet assignments.
+    installLegacyProvider();
   } else if (
     !readGlobal() &&
     !Object.getOwnPropertyDescriptor(page, 'ethereum')
@@ -416,13 +468,7 @@ const createController = (
   return {
     provider: keychain,
     configure: (mode) => {
-      if (started || !isTopFrame) return;
-      started = true;
-      applyLegacyProvider(
-        policy
-          ? policy.mode !== 'browser-default' || !!policy.walletId
-          : mode === 'preferred',
-      );
+      if (isTopFrame) configuredMode ??= mode;
     },
   };
 };
