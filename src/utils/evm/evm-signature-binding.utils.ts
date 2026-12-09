@@ -183,11 +183,12 @@ const getSiweBindingIssues = (
 
   const statedOrigin = parsed.uriOrigin ?? normalizeOrigin(parsed.uri);
   const actualOrigin = normalizeOrigin(context.origin);
-  if (
-    !statedOrigin ||
-    !actualOrigin ||
-    statedOrigin.toLowerCase() !== actualOrigin.toLowerCase()
-  ) {
+  // An exact HTTPS origin comparison also accepts a matching bare authority.
+  const uriMatchesOrigin =
+    actualOrigin !== null &&
+    (statedOrigin?.toLowerCase() === actualOrigin ||
+      `https://${parsed.uri.toLowerCase()}` === actualOrigin);
+  if (!uriMatchesOrigin) {
     issues.push({
       kind: 'uri',
       stated: parsed.uri,
