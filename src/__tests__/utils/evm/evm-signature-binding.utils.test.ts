@@ -79,6 +79,37 @@ describe('EvmSignatureBindingUtils', () => {
       ).toEqual([]);
     });
 
+    it('accepts a bare hostname matching the HTTPS origin', () => {
+      const parsed = EvmSignatureBindingUtils.parseSiweMessage(
+        matchingSiwe
+          .replace('example.app wants you', 'thirdweb.com wants you')
+          .replace('https://example.app/login', 'thirdweb.com'),
+      );
+      expect(parsed?.uri).toBe('thirdweb.com');
+      expect(
+        EvmSignatureBindingUtils.getSiweBindingIssues(parsed!, {
+          ...siweContext,
+          domain: 'thirdweb.com',
+          origin: 'https://thirdweb.com',
+        }),
+      ).toEqual([]);
+    });
+
+    it.each([
+      'example.app.evil.example',
+      'example.app:8443',
+      'example.app/login',
+      '//example.app',
+      'http://example.app',
+    ])('still warns when %s differs from the HTTPS origin', (uri) => {
+      const parsed = EvmSignatureBindingUtils.parseSiweMessage(
+        matchingSiwe.replace('https://example.app/login', uri),
+      );
+      expect(
+        EvmSignatureBindingUtils.getSiweBindingIssues(parsed!, siweContext),
+      ).toEqual([{ kind: 'uri', stated: uri, actual: siweContext.origin }]);
+    });
+
     it('returns a domain issue when the statement host differs and the URI matches', () => {
       const parsed = EvmSignatureBindingUtils.parseSiweMessage(
         matchingSiwe.replace(

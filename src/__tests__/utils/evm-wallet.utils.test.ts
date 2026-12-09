@@ -278,7 +278,7 @@ describe('evm wallet utils', () => {
     ]);
   });
 
-  it('enables legacy preference for the first account and clears it when the last account is removed', async () => {
+  it('does not set a legacy wallet preference when accounts are added or removed', async () => {
     storedAccounts = { list: [] };
     const wallet = {
       mnemonic: { phrase: seedOne },
@@ -292,9 +292,7 @@ describe('evm wallet utils', () => {
 
     await EvmWalletUtils.addSeedAndAccounts(wallet, [account], mk, 'Seed');
 
-    expect(evmSettingsStorage.providerCompatibility.preferOnLegacyDapps).toBe(
-      true,
-    );
+    expect(evmSettingsStorage).toBeUndefined();
 
     const sources = await EvmWalletUtils.getAccountsFromLocalStorage(mk);
     await EvmWalletUtils.deleteAddress(
@@ -304,15 +302,11 @@ describe('evm wallet utils', () => {
       mk,
     );
 
-    expect(evmSettingsStorage.providerCompatibility.preferOnLegacyDapps).toBe(
-      null,
-    );
+    expect(evmSettingsStorage).toBeUndefined();
 
     await EvmWalletUtils.addSeedAndAccounts(wallet, [account], mk, 'Seed Again');
 
-    expect(evmSettingsStorage.providerCompatibility.preferOnLegacyDapps).toBe(
-      true,
-    );
+    expect(evmSettingsStorage).toBeUndefined();
   });
 
   it('leaves an explicit legacy preference unchanged while another account remains', async () => {
@@ -334,15 +328,13 @@ describe('evm wallet utils', () => {
     };
     evmSettingsStorage = {
       providerCompatibility: {
-        preferOnLegacyDapps: false,
+        legacyWalletMode: 'browser-default',
       },
     };
 
     await EvmWalletUtils.addAddressToSeed(1, mk, 'Second');
 
-    expect(evmSettingsStorage.providerCompatibility.preferOnLegacyDapps).toBe(
-      false,
-    );
+    expect(evmSettingsStorage.providerCompatibility.legacyWalletMode).toBe('browser-default');
   });
 
   it('rebuilds mixed legacy seed and ledger accounts in stored order', async () => {

@@ -117,7 +117,7 @@ describe('evm-provider tests:\n', () => {
 
     await waitForInit();
 
-    expect(provider.isMetaMask).toBe(true);
+    expect(provider).not.toHaveProperty('isMetaMask');
     expect((provider as any).autoRefreshOnNetworkChange).toBe(false);
     expect(provider.selectedAddress).toBeNull();
     cleanup();

@@ -310,6 +310,7 @@ html.sidepanel-page {
   .section-title {
     @include poppins600(14px);
     color: var(--main-font-color);
+    margin: 0;
   }
 
   .section-fields {
@@ -321,5 +322,46 @@ html.sidepanel-page {
   .provider-note {
     @include settings-page-note();
     margin: 0;
+  }
+
+  .saved-sites-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .saved-site-card {
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+
+  .saved-site-details {
+    min-width: 0;
+  }
+
+  .saved-site-wallet {
+    @include poppins400(12px);
+    color: var(--main-font-color);
+    opacity: 0.75;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .saved-site-clear {
+    background: transparent;
+    border: 0;
+    color: var(--main-font-color);
+    cursor: pointer;
+    display: grid;
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0;
+    place-items: center;
+    width: 32px;
+
+    .svg-icon {
+      @include icon-size(18px);
+    }
   }
 }

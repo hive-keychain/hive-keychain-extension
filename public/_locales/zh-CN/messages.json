@@ -6329,8 +6329,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "此交易与你处理过的一笔交易相似。可能是恶意交易。",
-    "description": "Possible duplicated malicious transaction"
+    "message": "你最近在此网站提交过一笔相同的交易。请先查看该交易的状态，再决定是否重新发送。",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "发送于 $1",
@@ -6623,6 +6623,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "更喜欢 Keychain 而不是旧版 dApps",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "询问使用哪个钱包"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "使用浏览器默认钱包"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "为此网站选择钱包"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "可用钱包"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "记住此网站的选择"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "在旧版 dApp 中始终优先使用 Keychain"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "你可以在设置 → EVM → 提供程序兼容性中更改此选项。"
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "已保存的网站选择"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "在此网站使用 Keychain 进行旧版登录"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "清除钱包偏好"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "重新加载以应用你的选择。如果其他扩展控制旧版提供程序，网站可能会继续使用该钱包。"
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "无法保存你的钱包偏好。"
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "使用全局设置"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "在未列出所有可用钱包的网站上，优先使用 Keychain 而不是其他钱包。",

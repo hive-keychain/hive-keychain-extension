@@ -31,17 +31,11 @@ export const bootstrapEvmKeychain = (
     existingController?.provider ?? EvmProviderModule.getProvider();
   const controller = ensureProviderCompatibility(injectedWindow, provider);
 
-  if (controller.claimEip6963Listener()) {
-    injectedWindow.addEventListener('eip6963:requestProvider', () => {
-      announceProvider(injectedWindow, controller.provider);
-    });
-  }
-
-  if (controller.claimProviderAnnouncement()) {
+  if (!existingController) {
+    injectedWindow.addEventListener('eip6963:requestProvider', () =>
+      announceProvider(injectedWindow, controller.provider),
+    );
     announceProvider(injectedWindow, controller.provider);
-  }
-
-  if (controller.claimInitializedEvent()) {
     injectedWindow.dispatchEvent(new Event('ethereum#initialized'));
   }
 };

@@ -6299,8 +6299,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "Diese Transaktion ähnelt einer, die Sie bereits ausgeführt haben. Sie könnte bösartig sein.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "Diese Transaktion entspricht einer, die Sie kürzlich über diese Website gesendet haben. Prüfen Sie deren Status, bevor Sie sie erneut senden.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Gesendet am $1",
@@ -6593,6 +6593,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "Bevorzugen Sie Keychain gegenüber dem alten dApps",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "Nach Wallet fragen"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "Browser-Standard verwenden"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Wallet für diese Website wählen"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "Verfügbare Wallets"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "Für diese Website merken"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Keychain bei älteren dApps immer bevorzugen"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "Du kannst dies unter Einstellungen → EVM → Anbieterkompatibilität ändern."
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "Gespeicherte Website-Auswahl"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Keychain hier für die klassische Anmeldung verwenden"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "Wallet-Auswahl löschen"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Lade die Seite neu, um die Auswahl anzuwenden. Wenn eine andere Erweiterung den älteren Anbieter steuert, verwendet die Website möglicherweise weiterhin deren Wallet."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "Deine Wallet-Auswahl konnte nicht gespeichert werden."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Globale Einstellung verwenden"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Priorisieren Sie die Verwendung von Keychain gegenüber anderen Wallets auf Websites, die nicht alle verfügbaren Wallets auflisten.",

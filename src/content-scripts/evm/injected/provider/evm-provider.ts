@@ -43,6 +43,72 @@ const toLegacyRpcError = (payload: LegacyRpcPayload, error: unknown) => ({
   error,
 });
 
+export const createLegacyRpcMethods = (
+  request: (args: RequestArguments) => Promise<unknown>,
+) => {
+  const enable = () => {
+    return request({ method: EvmRequestMethod.REQUEST_ACCOUNTS });
+  };
+
+  const sendAsync = (
+    payload: LegacyRpcPayload | LegacyRpcPayload[],
+    callback: LegacyRpcCallback,
+  ) => {
+    if (typeof callback !== 'function') return;
+
+    if (Array.isArray(payload)) {
+      Promise.all(
+        payload.map(async (item) => {
+          try {
+            return toLegacyRpcResponse(item, await requestFromPayload(item));
+          } catch (error) {
+            return toLegacyRpcError(item, error);
+          }
+        }),
+      ).then((responses) => callback(null, responses));
+      return;
+    }
+
+    requestFromPayload(payload)
+      .then((result) => callback(null, toLegacyRpcResponse(payload, result)))
+      .catch((error) => callback(error, toLegacyRpcError(payload, error)));
+  };
+
+  const send = (
+    methodOrPayload: string | LegacyRpcPayload | LegacyRpcPayload[],
+    paramsOrCallback?: unknown[] | LegacyRpcCallback,
+  ): Promise<unknown> | void => {
+    if (typeof methodOrPayload === 'string') {
+      return request({
+        method: methodOrPayload as EvmRequestMethod,
+        params: Array.isArray(paramsOrCallback) ? paramsOrCallback : undefined,
+      });
+    }
+
+    if (typeof paramsOrCallback === 'function') {
+      sendAsync(methodOrPayload, paramsOrCallback);
+      return;
+    }
+
+    if (Array.isArray(methodOrPayload)) {
+      return Promise.all(
+        methodOrPayload.map((payload) => requestFromPayload(payload)),
+      );
+    }
+
+    return requestFromPayload(methodOrPayload);
+  };
+
+  const requestFromPayload = (payload: LegacyRpcPayload) => {
+    return request({
+      method: payload.method as EvmRequestMethod,
+      params: payload.params,
+    });
+  };
+
+  return { enable, send, sendAsync };
+};
+
 const ProviderInfo: EIP6963ProviderInfo = {
   uuid: '03e583ef-0285-4bd0-afaf-7032f5f61b3a',
   name: 'Hive Keychain',
@@ -54,9 +120,6 @@ let evmProvider: EvmProvider;
 
 export class EvmProvider extends EventEmitter {
   chainId: string | undefined;
-  // Many dapps gate provider initialization and event subscriptions behind
-  // the legacy MetaMask compatibility flag.
-  isMetaMask: boolean = true;
   autoRefreshOnNetworkChange = false;
   private _accounts: string[] = [];
   private _current_id = 1;
@@ -224,68 +287,10 @@ export class EvmProvider extends EventEmitter {
     );
   };
 
-  enable = () => {
-    return this.request({ method: EvmRequestMethod.REQUEST_ACCOUNTS });
-  };
-
-  sendAsync = (
-    payload: LegacyRpcPayload | LegacyRpcPayload[],
-    callback: LegacyRpcCallback,
-  ) => {
-    if (typeof callback !== 'function') return;
-
-    if (Array.isArray(payload)) {
-      Promise.all(
-        payload.map(async (item) => {
-          try {
-            return toLegacyRpcResponse(
-              item,
-              await this.requestFromPayload(item),
-            );
-          } catch (error) {
-            return toLegacyRpcError(item, error);
-          }
-        }),
-      ).then((responses) => callback(null, responses));
-      return;
-    }
-
-    this.requestFromPayload(payload)
-      .then((result) => callback(null, toLegacyRpcResponse(payload, result)))
-      .catch((error) => callback(error, toLegacyRpcError(payload, error)));
-  };
-
-  send = (
-    methodOrPayload: string | LegacyRpcPayload | LegacyRpcPayload[],
-    paramsOrCallback?: unknown[] | LegacyRpcCallback,
-  ): Promise<unknown> | void => {
-    if (typeof methodOrPayload === 'string') {
-      return this.request({
-        method: methodOrPayload as EvmRequestMethod,
-        params: Array.isArray(paramsOrCallback) ? paramsOrCallback : undefined,
-      });
-    }
-
-    if (typeof paramsOrCallback === 'function') {
-      this.sendAsync(methodOrPayload, paramsOrCallback);
-      return;
-    }
-
-    if (Array.isArray(methodOrPayload)) {
-      return Promise.all(
-        methodOrPayload.map((payload) => this.requestFromPayload(payload)),
-      );
-    }
-
-    return this.requestFromPayload(methodOrPayload);
-  };
-
-  private requestFromPayload = (payload: LegacyRpcPayload) => {
-    return this.request({
-      method: payload.method as EvmRequestMethod,
-      params: payload.params,
-    });
-  };
+  private legacyRpc = createLegacyRpcMethods((args) => this.request(args));
+  enable = this.legacyRpc.enable;
+  send = this.legacyRpc.send;
+  sendAsync = this.legacyRpc.sendAsync;
 
   async request(args: RequestArguments): Promise<any> {
     try {

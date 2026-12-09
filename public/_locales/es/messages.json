@@ -6299,8 +6299,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "Esta transacción se parece a otra que ya procesaste. Podría ser maliciosa.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "Hace poco enviaste una transacción igual desde este sitio. Comprueba su estado antes de volver a enviarla.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Enviado el $1",
@@ -6593,6 +6593,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "Prefiera Keychain en dApps heredado",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "Preguntar qué cartera usar"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "Usar la predeterminada del navegador"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Elige una cartera para este sitio"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "Carteras disponibles"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "Recordar para este sitio"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Preferir siempre Keychain en dApps antiguas"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "Puedes cambiarlo en Ajustes → EVM → Compatibilidad de proveedores."
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "Preferencias guardadas por sitio"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Usar Keychain para el inicio de sesión clásico en este sitio"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "Borrar preferencia de cartera"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Recarga para aplicar tu elección. Si otra extensión controla el proveedor antiguo, es posible que el sitio siga usando esa cartera."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "No se pudo guardar tu preferencia de cartera."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Usar la configuración global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Priorice el uso de Keychain sobre otras billeteras en sitios web que no enumeran todas las billeteras disponibles.",

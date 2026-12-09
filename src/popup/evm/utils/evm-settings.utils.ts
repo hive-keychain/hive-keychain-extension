@@ -1,7 +1,5 @@
-import {
-  EvmProviderCompatibilitySettings,
-  EvmSettings,
-} from '@popup/evm/interfaces/evm-settings.interface';
+import type { LegacyWalletMode } from '@interfaces/legacy-wallet.interface';
+import type { EvmSettings } from '@popup/evm/interfaces/evm-settings.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
@@ -10,133 +8,68 @@ export const DEFAULT_EVM_SETTINGS: EvmSettings = {
     displayPossibleSpam: false,
     displayNonVerifiedContracts: false,
   },
-  providerCompatibility: {
-    preferOnLegacyDapps: null,
-  },
+  providerCompatibility: { legacyWalletMode: 'ask' },
 };
 
-const isStoredEvmSettings = (
-  value: unknown,
-): value is Partial<EvmSettings> => {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-};
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 
-const readPreferOnLegacyDapps = (
-  settings?: Partial<EvmSettings> | null,
-): boolean | null => {
-  const value = settings?.providerCompatibility?.preferOnLegacyDapps;
-  if (value === true || value === false || value === null) {
-    return value;
-  }
-  return null;
-};
+export const normalizeEvmSettings = (value: unknown): EvmSettings => {
+  const settings = asRecord(value);
+  const compatibility = asRecord(settings.providerCompatibility);
+  const { legacyWalletMode } = compatibility;
 
-export const normalizeEvmSettings = (
-  settings?: Partial<EvmSettings> | null,
-): EvmSettings => {
   return {
-    ...DEFAULT_EVM_SETTINGS,
     ...settings,
     smartContracts: {
       ...DEFAULT_EVM_SETTINGS.smartContracts,
-      ...(settings?.smartContracts ?? {}),
+      ...asRecord(settings.smartContracts),
     },
     providerCompatibility: {
-      preferOnLegacyDapps: readPreferOnLegacyDapps(settings),
+      legacyWalletMode:
+        legacyWalletMode === 'ask' ||
+        legacyWalletMode === 'prefer-keychain' ||
+        legacyWalletMode === 'browser-default'
+          ? legacyWalletMode
+          : compatibility.preferOnLegacyDapps === false
+            ? 'browser-default'
+            : 'ask',
     },
   };
 };
 
-const readStoredSettings = async (): Promise<Partial<EvmSettings>> => {
-  const settings = await LocalStorageUtils.getValueFromLocalStorage(
-    LocalStorageKeyEnum.EVM_SETTINGS,
-  );
-  return isStoredEvmSettings(settings) ? settings : {};
-};
+const readSettings = () =>
+  LocalStorageUtils.getValueFromLocalStorage(LocalStorageKeyEnum.EVM_SETTINGS);
 
-const getSettings = async (): Promise<EvmSettings> => {
-  return normalizeEvmSettings(await readStoredSettings());
-};
+const getSettings = async (): Promise<EvmSettings> =>
+  normalizeEvmSettings(await readSettings());
 
-const preferOnLegacyDappsForSave = (
-  storedPrefer: boolean | null | undefined,
-  nextPrefer: boolean | null,
-): boolean | null | undefined => {
-  if (nextPrefer !== null) {
-    return nextPrefer;
-  }
-
-  if (storedPrefer === true || storedPrefer === false || storedPrefer === null) {
-    return storedPrefer;
-  }
-
-  return undefined;
-};
-
-const saveSettings = async (newSettings: EvmSettings) => {
-  const existing = await readStoredSettings();
-  const preferOnLegacyDapps = preferOnLegacyDappsForSave(
-    existing.providerCompatibility?.preferOnLegacyDapps,
-    newSettings.providerCompatibility.preferOnLegacyDapps,
-  );
-  const providerCompatibility = {
-    ...(existing.providerCompatibility ?? {}),
-  };
-
-  if (preferOnLegacyDapps === undefined) {
-    delete providerCompatibility.preferOnLegacyDapps;
-  } else {
-    providerCompatibility.preferOnLegacyDapps = preferOnLegacyDapps;
-  }
-
-  const savedSettings: Partial<EvmSettings> = {
-    ...existing,
-    smartContracts: {
-      ...DEFAULT_EVM_SETTINGS.smartContracts,
-      ...(existing.smartContracts ?? {}),
-      ...newSettings.smartContracts,
-    },
-  };
-
-  if (Object.keys(providerCompatibility).length > 0) {
-    savedSettings.providerCompatibility =
-      providerCompatibility as EvmProviderCompatibilitySettings;
-  } else {
-    delete savedSettings.providerCompatibility;
-  }
-
+const saveSettings = async (settings: EvmSettings) => {
   await LocalStorageUtils.saveValueInLocalStorage(
     LocalStorageKeyEnum.EVM_SETTINGS,
-    savedSettings,
+    normalizeEvmSettings(settings),
   );
 };
 
-const setPreferOnLegacyDapps = async (value: boolean | null) => {
-  const existing = await readStoredSettings();
-  await LocalStorageUtils.saveValueInLocalStorage(
-    LocalStorageKeyEnum.EVM_SETTINGS,
-    {
-      ...existing,
-      providerCompatibility: {
-        ...(existing.providerCompatibility ?? {}),
-        preferOnLegacyDapps: value,
-      },
-    },
-  );
+const setLegacyWalletMode = async (legacyWalletMode: LegacyWalletMode) => {
+  const settings = await getSettings();
+  await saveSettings({
+    ...settings,
+    providerCompatibility: { legacyWalletMode },
+  });
 };
 
-const enablePreferOnLegacyDappsWhenMissing = async () => {
-  const existing = await readStoredSettings();
-  if (existing.providerCompatibility?.preferOnLegacyDapps !== undefined) {
-    return;
-  }
-
-  await setPreferOnLegacyDapps(true);
+const migrateLegacyWalletSettings = async () => {
+  const settings = await readSettings();
+  if (settings !== undefined && settings !== null)
+    await saveSettings(normalizeEvmSettings(settings));
 };
 
 export const EvmSettingsUtils = {
   getSettings,
   saveSettings,
-  setPreferOnLegacyDapps,
-  enablePreferOnLegacyDappsWhenMissing,
+  setLegacyWalletMode,
+  migrateLegacyWalletSettings,
 };

@@ -13,6 +13,7 @@ import {
 const mockGetProvider = jest.fn();
 
 jest.mock('src/content-scripts/evm/injected/provider/evm-provider', () => ({
+  ...jest.requireActual<object>('src/content-scripts/evm/injected/provider/evm-provider'),
   EvmProviderModule: {
     getProvider: () => mockGetProvider(),
     ProviderInfo: {
@@ -25,12 +26,13 @@ jest.mock('src/content-scripts/evm/injected/provider/evm-provider', () => ({
 }));
 
 const makeProvider = (id: string) =>
-  ({ id }) as unknown as LegacyEthereumProvider & { id: string };
+  ({ id, request: jest.fn() }) as unknown as LegacyEthereumProvider & { id: string };
 
 const createPageWindow = () => {
   const listeners = new Map<string, EventListener[]>();
   const events: Event[] = [];
   const page = {} as InjectedWindow;
+  Object.defineProperty(page, 'top', { value: page });
 
   page.addEventListener = ((type: string, listener: EventListener) => {
     const handlers = listeners.get(type) ?? [];
@@ -94,7 +96,7 @@ describe('evm-keychain bootstrap tests:\n', () => {
 
     bootstrapEvmKeychain(page);
 
-    expect(page.ethereum).toBe(provider);
+    expect(page.ethereum?.providers).toEqual([provider]);
     expect(page.hiveKeychainEthereum).toBe(provider);
     expect(page.hiveKeychain?.ethereum).toBe(provider);
     expect((announcementsFor(events)[0] as CustomEvent).detail.provider).toBe(
@@ -108,11 +110,11 @@ describe('evm-keychain bootstrap tests:\n', () => {
     expect(page.hiveKeychainEthereum).toBe(provider);
     expect(page.hiveKeychain?.ethereum).toBe(provider);
     expect(getProviderCompatibilityController(page)?.provider).toBe(provider);
-    expect(page.ethereum).toBeUndefined();
+    expect(page.ethereum?.providers).toEqual([provider]);
 
     jest.runOnlyPendingTimers();
 
-    expect(page.ethereum).toBe(provider);
+    expect(page.ethereum?.providers).toEqual([provider]);
   });
 
   it('keeps repeated bootstrap and configuration idempotent', () => {
@@ -129,7 +131,7 @@ describe('evm-keychain bootstrap tests:\n', () => {
     configureEvmKeychainLegacyMode('preferred', page);
 
     expect(mockGetProvider).toHaveBeenCalledTimes(1);
-    expect(page.ethereum).toBe(provider);
+    expect(page.ethereum?.providers).toEqual([provider]);
     expect(page.hiveKeychainEthereum).toBe(provider);
     expect(listeners.get('eip6963:requestProvider')).toHaveLength(1);
     expect(announcementsFor(events)).toHaveLength(1);
@@ -143,10 +145,7 @@ describe('evm-keychain bootstrap tests:\n', () => {
     jest.useFakeTimers();
     const provider = makeProvider('keychain');
     mockGetProvider.mockReturnValue(provider);
-    const incumbent = {
-      id: 'incumbent',
-      isMetaMask: true,
-    } as LegacyEthereumProvider & { id: string; isMetaMask: boolean };
+    const incumbent = makeProvider('incumbent');
     const { page, events } = createPageWindow();
     page.ethereum = incumbent;
 
@@ -154,7 +153,7 @@ describe('evm-keychain bootstrap tests:\n', () => {
     configureEvmKeychainLegacyMode('yielding', page);
 
     expect(page.ethereum).toBe(incumbent);
-    expect(incumbent.providers).toEqual([incumbent, provider]);
+    expect(incumbent.providers).toBeUndefined();
     expect(page.hiveKeychainEthereum).toBe(provider);
     expect(page.hiveKeychain?.ethereum).toBe(provider);
     const announcements = announcementsFor(events);
@@ -178,6 +177,6 @@ describe('evm-keychain bootstrap tests:\n', () => {
       events.filter((event) => event.type === 'ethereum#initialized'),
     ).toHaveLength(1);
     expect(page.hiveKeychainEthereum).toBe(provider);
-    expect(page.ethereum).toBeUndefined();
+    expect(page.ethereum?.providers).toEqual([provider]);
   });
 });

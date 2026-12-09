@@ -38,14 +38,14 @@ describe('evm-provider-registration tests:\n', () => {
     jest.clearAllMocks();
   });
 
-  it('registers the preferred legacy bundle by default', async () => {
+  it('registers the early compatibility bundle when Keychain is preferred', async () => {
     getSettingsMock.mockResolvedValue({
       smartContracts: {
         displayPossibleSpam: false,
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 
@@ -62,14 +62,14 @@ describe('evm-provider-registration tests:\n', () => {
     ]);
   });
 
-  it('registers the yielding legacy bundle when the preference is missing or cleared', async () => {
+  it('registers the early compatibility bundle for Ask', async () => {
     getSettingsMock.mockResolvedValue({
       smartContracts: {
         displayPossibleSpam: false,
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: null,
+        legacyWalletMode: 'ask',
       },
     });
 
@@ -78,7 +78,7 @@ describe('evm-provider-registration tests:\n', () => {
     expect(chrome.scripting.registerContentScripts).toHaveBeenCalledWith([
       expect.objectContaining({
         id: 'evm-main-provider',
-        js: ['evmKeychainLegacyYieldingBundle.js'],
+        js: ['evmKeychainLegacyPreferredBundle.js'],
       }),
     ]);
   });
@@ -90,7 +90,7 @@ describe('evm-provider-registration tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: false,
+        legacyWalletMode: 'browser-default',
       },
     });
 
@@ -111,7 +111,7 @@ describe('evm-provider-registration tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: false,
+        legacyWalletMode: 'browser-default',
       },
     });
     chrome.scripting.getRegisteredContentScripts = createAsyncMock([
@@ -138,7 +138,7 @@ describe('evm-provider-registration tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: false,
+        legacyWalletMode: 'browser-default',
       },
     });
 
@@ -154,7 +154,7 @@ describe('evm-provider-registration tests:\n', () => {
     storageListener(
       {
         [LocalStorageKeyEnum.EVM_SETTINGS]: {
-          newValue: { providerCompatibility: { preferOnLegacyDapps: false } },
+          newValue: { providerCompatibility: { legacyWalletMode: 'browser-default' } },
         },
       },
       'local',
@@ -177,7 +177,7 @@ describe('evm-provider-registration tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 

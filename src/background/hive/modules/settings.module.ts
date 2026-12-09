@@ -1,10 +1,10 @@
-import { CURRENT_LOCAL_STORAGE_VERSION } from '@background/hive/modules/local-storage.module';
 import { AutoCompleteValue } from '@interfaces/autocomplete.interface';
 import { FavoriteUserItems } from '@interfaces/favorite-user.interface';
 import { ImportCallbackPayload } from '@interfaces/import-callback.interface';
 import { LocalStorageClaimItem } from '@interfaces/local-storage-claim-item.interface';
 import { NoConfirm } from '@interfaces/no-confirm.interface';
 import { Rpc } from '@interfaces/rpc.interface';
+import { normalizeEvmSettings } from '@popup/evm/utils/evm-settings.utils';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { EXPORTABLE_SETTINGS_KEYS } from '@reference-data/exportable-settings.list';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
@@ -17,6 +17,7 @@ import Logger from 'src/utils/logger.utils';
 import { ObjectUtils } from 'src/utils/object.utils';
 
 type ImportedSettings = Record<string, unknown>;
+const NORMALIZED_FAVORITES_EXPORT_VERSION = 7;
 
 const MERGED_LIST_SETTINGS_KEYS: LocalStorageKeyEnum[] = [
   LocalStorageKeyEnum.HIDDEN_TOKENS,
@@ -243,11 +244,16 @@ const normalizeImportedSettings = (
     ignoreUnmergeableSetting(LocalStorageKeyEnum.FAVORITE_USERS);
   } else if (
     normalized[LocalStorageKeyEnum.FAVORITE_USERS] !== undefined &&
-    (fileVersion === undefined ||
-      fileVersion < CURRENT_LOCAL_STORAGE_VERSION)
+    (fileVersion === undefined || fileVersion < NORMALIZED_FAVORITES_EXPORT_VERSION)
   ) {
     normalized[LocalStorageKeyEnum.FAVORITE_USERS] = normalizeFavoriteUsers(
       normalized[LocalStorageKeyEnum.FAVORITE_USERS],
+    );
+  }
+
+  if (normalized[LocalStorageKeyEnum.EVM_SETTINGS] !== undefined) {
+    normalized[LocalStorageKeyEnum.EVM_SETTINGS] = normalizeEvmSettings(
+      normalized[LocalStorageKeyEnum.EVM_SETTINGS],
     );
   }
 
