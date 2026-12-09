@@ -6540,8 +6540,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "This transaction is similar to a similar transaction you processed. This could be a malicious transaction.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "You recently submitted a matching transaction from this site. Check its status before sending again.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Sent on $1",

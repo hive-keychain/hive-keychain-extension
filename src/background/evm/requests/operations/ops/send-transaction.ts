@@ -7,8 +7,9 @@ import { EvmRequest } from '@interfaces/evm-provider.interface';
 import { EvmAccount } from '@popup/evm/interfaces/wallet.interface';
 import { EvmTransactionsUtils } from '@popup/evm/utils/evm-transactions.utils';
 import Decimal from 'decimal.js';
+import { EvmWarningUtils } from 'src/utils/evm/evm-warning.utils';
+import Logger from 'src/utils/logger.utils';
 
-import { I18nUtils } from 'src/utils/i18n.utils';
 export const sendEvmTransaction = async (
   requestHandler: EvmRequestHandler,
   request: EvmRequest,
@@ -23,7 +24,6 @@ export const sendEvmTransaction = async (
     );
   });
   if (account) {
-    let res;
     extraData = {
       ...extraData,
       gasFee: {
@@ -41,12 +41,17 @@ export const sendEvmTransaction = async (
         maxFeeInEth: new Decimal(extraData.gasFee.maxFeeInEth ?? 0),
       },
     };
-    res = await EvmTransactionsUtils.send(
+    const res = await EvmTransactionsUtils.send(
       account.wallet,
       request.params[0],
       extraData.gasFee,
       request.chainId!,
     );
+    try {
+      await EvmWarningUtils.recordSubmittedRequest(request, locator.origin);
+    } catch {
+      Logger.warn('Unable to record submitted EVM transaction for duplicate checks');
+    }
 
     return await createEvmMessage(
       null,

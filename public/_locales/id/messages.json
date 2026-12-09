@@ -6288,8 +6288,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "Transaksi ini mirip dengan yang sudah Anda proses. Bisa jadi berbahaya.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "Anda baru saja mengirim transaksi yang sama dari situs ini. Periksa statusnya sebelum mengirim lagi.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Dikirim pada $1",

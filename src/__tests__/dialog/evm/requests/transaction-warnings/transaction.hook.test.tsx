@@ -1,9 +1,13 @@
+import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
+import { EvmRequestMessage } from '@dialog/interfaces/messages.interface';
+import { EvmRequest } from '@interfaces/evm-provider.interface';
 import {
   EvmTransactionWarningLevel,
   EvmTransactionWarningType,
   TransactionConfirmationFields,
 } from '@popup/evm/interfaces/evm-transactions.interface';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { useEffect } from 'react';
 import { EvmRiskWarningUtils } from 'src/common-ui/evm/evm-risk-warning/evm-risk-warning.utils';
 import { useTransactionHook } from 'src/dialog/evm/requests/transaction-warnings/transaction.hook';
@@ -11,11 +15,62 @@ import { EvmWarningUtils } from 'src/utils/evm/evm-warning.utils';
 
 jest.mock('src/utils/evm/evm-warning.utils', () => ({
   EvmWarningUtils: {
-    checkRequestHash: jest.fn(),
+    hasSubmittedRequest: jest.fn(),
   },
 }));
 
 describe('useTransactionHook warning resolution', () => {
+  it('refreshes a queued review after submission and shows duplicates without blocking confirmation', async () => {
+    const origin = 'https://example.app';
+    const data = { dappInfo: { origin } } as EvmRequestMessage;
+    const request: EvmRequest = {
+      request_id: 1,
+      method: EvmRequestMethod.SEND_TRANSACTION,
+      chainId: '0x1',
+      params: [],
+    };
+    const getDuplicate = jest
+      .mocked(EvmWarningUtils.hasSubmittedRequest)
+      .mockResolvedValue(false);
+    const onStorageChanged = jest.spyOn(chrome.storage.onChanged, 'addListener');
+    const Harness = ({ currentRequest }: { currentRequest: EvmRequest }) => {
+      const hook = useTransactionHook(data, currentRequest);
+      return (
+        <>
+          <output data-testid="has-recent-duplicate">
+            {String(hook.hasRecentDuplicate)}
+          </output>
+          <output data-testid="has-blocking-warning">
+            {String(hook.hasWarning())}
+          </output>
+        </>
+      );
+    };
+    try {
+      const { rerender } = render(<Harness currentRequest={request} />);
+      await waitFor(() =>
+        expect(getDuplicate).toHaveBeenCalledWith(request, origin),
+      );
+      expect(screen.getByTestId('has-recent-duplicate').textContent).toBe('false');
+      getDuplicate.mockResolvedValue(true);
+      const [notify] = onStorageChanged.mock.calls[0];
+      act(() => notify({ [LocalStorageKeyEnum.EVM_LAST_HASH]: {} }, 'local'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('has-recent-duplicate').textContent).toBe('true'),
+      );
+      expect(screen.getByTestId('has-blocking-warning').textContent).toBe('false');
+
+      getDuplicate.mockResolvedValue(false);
+      rerender(<Harness currentRequest={{ ...request, request_id: 2 }} />);
+      await waitFor(() =>
+        expect(screen.getByTestId('has-recent-duplicate').textContent).toBe('false'),
+      );
+    } finally {
+      onStorageChanged.mockRestore();
+    }
+  });
+
   it('confirms whitelist warnings with their default label when resolving all', async () => {
     const onConfirm = jest.fn();
     const address = '0x00000000000000000000000000000000000000aa';
@@ -64,9 +119,7 @@ describe('useTransactionHook warning resolution', () => {
       ) : null;
     };
 
-    (EvmWarningUtils.checkRequestHash as jest.Mock).mockResolvedValue(
-      undefined,
-    );
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockResolvedValue(false);
 
     render(<Harness />);
 
@@ -134,9 +187,7 @@ describe('useTransactionHook warning resolution', () => {
       );
     };
 
-    (EvmWarningUtils.checkRequestHash as jest.Mock).mockResolvedValue(
-      undefined,
-    );
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockResolvedValue(false);
 
     render(<Harness />);
 
@@ -216,9 +267,7 @@ describe('useTransactionHook warning resolution', () => {
       );
     };
 
-    (EvmWarningUtils.checkRequestHash as jest.Mock).mockResolvedValue(
-      undefined,
-    );
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockResolvedValue(false);
 
     render(<Harness />);
 
@@ -287,9 +336,7 @@ describe('useTransactionHook warning resolution', () => {
       );
     };
 
-    (EvmWarningUtils.checkRequestHash as jest.Mock).mockResolvedValue(
-      undefined,
-    );
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockResolvedValue(false);
 
     render(<Harness />);
     fireEvent.click(await screen.findByText('Open ENS field'));
@@ -359,9 +406,7 @@ describe('useTransactionHook warning resolution', () => {
       );
     };
 
-    (EvmWarningUtils.checkRequestHash as jest.Mock).mockResolvedValue(
-      undefined,
-    );
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockResolvedValue(false);
 
     render(<Harness />);
     fireEvent.click(await screen.findByText('Open whitelist field'));

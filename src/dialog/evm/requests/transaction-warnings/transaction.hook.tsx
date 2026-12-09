@@ -1,3 +1,4 @@
+import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { EvmRequestMessage } from '@dialog/interfaces/messages.interface';
 import { EvmRequest } from '@interfaces/evm-provider.interface';
 import { Message } from '@interfaces/message.interface';
@@ -20,6 +21,7 @@ import {
 import { EvmTransactionsUtils } from '@popup/evm/utils/evm-transactions.utils';
 import { EvmChain } from '@popup/multichain/interfaces/chains.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
+import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import { MessageType } from '@reference-data/message-type.enum';
 import React, { useEffect, useState } from 'react';
 import { ConfirmationPageEvmFields } from 'src/common-ui/confirmation-page/confirmation-page.interface';
@@ -32,6 +34,7 @@ import { EvmWarningUtils } from 'src/utils/evm/evm-warning.utils';
 import { WarningsPopupFieldRef } from 'src/dialog/evm/requests/transaction-warnings/warnings-popup-field-ref.type';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
+import Logger from 'src/utils/logger.utils';
 export type { WarningsPopupFieldRef };
 
 const EVM_DOMAIN_FIELD_NAME = 'dialog_evm_domain';
@@ -60,8 +63,7 @@ export const useTransactionHook = (
   const [ready, setReady] = useState(false);
   const [securityCheckPending, setSecurityCheckPending] = useState(false);
 
-  const [duplicatedTransactionField, setDuplicatedTransactionWarning] =
-    useState<TransactionConfirmationField>();
+  const [hasRecentDuplicate, setHasRecentDuplicate] = useState(false);
 
   const [pendingTransactionWarningField, setPendingTransactionWarningField] =
     useState<TransactionConfirmationField>();
@@ -79,11 +81,45 @@ export const useTransactionHook = (
   const [hasBlockingError, setHasBlockingError] = useState(false);
 
   useEffect(() => {
-    initDuplicateRequestWarningField();
     initEip7702WarningField();
 
     initShouldDiplayBlockButton();
   }, [request]);
+
+  useEffect(() => {
+    setHasRecentDuplicate(false);
+    if (request.method !== EvmRequestMethod.SEND_TRANSACTION) return;
+
+    let latestCheck = 0;
+    const refreshDuplicateNotice = async () => {
+      const check = ++latestCheck;
+      try {
+        const hasDuplicate = await EvmWarningUtils.hasSubmittedRequest(
+          request,
+          data.dappInfo.origin,
+        );
+        if (check === latestCheck) setHasRecentDuplicate(hasDuplicate);
+      } catch {
+        if (check === latestCheck) {
+          Logger.warn('Unable to check for a previously submitted EVM transaction');
+        }
+      }
+    };
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName === 'local' && changes[LocalStorageKeyEnum.EVM_LAST_HASH])
+        void refreshDuplicateNotice();
+    };
+    const storageChanges = chrome.storage?.onChanged;
+    storageChanges?.addListener(onStorageChanged);
+    void refreshDuplicateNotice();
+    return () => {
+      latestCheck++;
+      storageChanges?.removeListener(onStorageChanged);
+    };
+  }, [request, data.dappInfo.origin]);
 
   const closePopup = () => {
     setWarningsPopupOpened(false);
@@ -100,8 +136,6 @@ export const useTransactionHook = (
     switch (fieldRef.type) {
       case 'dialog-other':
         return fields?.otherFields?.[fieldRef.index];
-      case 'duplicate':
-        return duplicatedTransactionField;
       case 'pending':
         return pendingTransactionWarningField;
       case 'eip7702':
@@ -201,17 +235,6 @@ export const useTransactionHook = (
     }
 
     switch (fieldRef.type) {
-      case 'duplicate': {
-        if (duplicatedTransactionField) {
-          const newDuplicated = { ...duplicatedTransactionField };
-          newDuplicated.warnings = newDuplicated.warnings?.map((warning) => ({
-            ...warning,
-            ignored: true,
-          }));
-          setDuplicatedTransactionWarning(newDuplicated);
-        }
-        break;
-      }
       case 'pending': {
         if (pendingTransactionWarningField) {
           const newPending = { ...pendingTransactionWarningField };
@@ -366,14 +389,6 @@ export const useTransactionHook = (
   ) => {
     if (warningKey) {
       switch (warningKey) {
-        case 'duplicatedTransaction': {
-          if (duplicatedTransactionField) {
-            const newDuplicated = { ...duplicatedTransactionField };
-            newDuplicated.warnings![0].ignored = true;
-            setDuplicatedTransactionWarning(newDuplicated);
-          }
-          break;
-        }
         case 'pendingTransaction': {
           if (pendingTransactionWarningField) {
             const newPending = { ...pendingTransactionWarningField };
@@ -415,11 +430,6 @@ export const useTransactionHook = (
   };
 
   const ignoreAllWarnings = async () => {
-    if (duplicatedTransactionField) {
-      const newDuplicated = { ...duplicatedTransactionField };
-      newDuplicated.warnings![0].ignored = true;
-      setDuplicatedTransactionWarning(newDuplicated);
-    }
     if (pendingTransactionWarningField) {
       const newPending = { ...pendingTransactionWarningField };
       newPending.warnings![0].ignored = true;
@@ -467,14 +477,6 @@ export const useTransactionHook = (
 
   const getStandaloneWarningFields = (): TransactionConfirmationField[] => {
     const standaloneFields: TransactionConfirmationField[] = [];
-
-    if (
-      duplicatedTransactionField?.warnings?.some(
-        (warning) => !warning.ignored,
-      )
-    ) {
-      standaloneFields.push(duplicatedTransactionField);
-    }
 
     if (
       pendingTransactionWarningField?.warnings?.some(
@@ -584,11 +586,6 @@ export const useTransactionHook = (
   const hasWarning = () => {
     const localFields = getFields();
 
-    const hasDuplicatedWarning =
-      duplicatedTransactionField !== undefined &&
-      duplicatedTransactionField.warnings !== undefined &&
-      duplicatedTransactionField.warnings[0].ignored === false;
-
     const hasPendingTransactionWarning =
       pendingTransactionWarningField !== undefined &&
       pendingTransactionWarningField.warnings !== undefined &&
@@ -607,7 +604,6 @@ export const useTransactionHook = (
             field.warnings.length > 0 &&
             field.warnings.some((warning) => warning.ignored === false),
         ) ||
-        hasDuplicatedWarning ||
         hasPendingTransactionWarning ||
         hasEip7702Warning
       );
@@ -681,33 +677,6 @@ export const useTransactionHook = (
     };
   };
 
-  const initDuplicateRequestWarningField = async () => {
-    if (!request.method) return;
-    const savedRequest = await EvmWarningUtils.checkRequestHash(
-      request,
-      data.dappInfo.domain,
-    );
-    if (savedRequest) {
-      const field: TransactionConfirmationField = {
-        name: 'evm_warning_possible_duplicated_transaction_title',
-        type: EvmInputDisplayType.WARNING_ONLY,
-        value: I18nUtils.getMessage(
-          'evm_warning_possible_duplicated_transaction',
-        ),
-        warnings: [
-          {
-            ignored: false,
-            level: EvmTransactionWarningLevel.HIGH,
-            type: EvmTransactionWarningType.BASE,
-            message: 'evm_warning_possible_duplicated_transaction',
-            warningKey: 'duplicatedTransaction',
-          } as EvmTransactionWarning,
-        ],
-      };
-      setDuplicatedTransactionWarning(field);
-    }
-  };
-
   const initEip7702WarningField = async () => {
     if (!request.method) return;
     if (
@@ -773,7 +742,7 @@ export const useTransactionHook = (
     setReady,
     confirmationPageFields,
     setConfirmationPageFields,
-    duplicatedTransactionField,
+    hasRecentDuplicate,
     shouldDisplayBlockButton,
     unableToReachBackend,
     setUnableToReachBackend,

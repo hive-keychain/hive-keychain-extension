@@ -12,9 +12,11 @@ import { ConfirmationPopup } from 'src/common-ui/confirmation-warning-info/confi
 import {
   EvmRiskAlertBanner,
   EvmRiskStaticAlert,
-  EvmRiskWarningAlert,
 } from 'src/common-ui/evm/evm-risk-warning/evm-risk-alert-banner.component';
-import { EvmTransactionWarning } from '@popup/evm/interfaces/evm-transactions.interface';
+import {
+  EvmTransactionWarning,
+  EvmTransactionWarningLevel,
+} from '@popup/evm/interfaces/evm-transactions.interface';
 import { LoadingComponent } from 'src/common-ui/loading/loading.component';
 import { DialogCaption } from 'src/dialog/components/dialog-caption/dialog-caption.component';
 import { useTransactionHook } from 'src/dialog/evm/requests/transaction-warnings/transaction.hook';
@@ -152,11 +154,6 @@ export const EvmOperation = ({
     await DappRequestUtils.lockDomain(domain);
   };
 
-  const duplicateWarning =
-    transactionHook?.duplicatedTransactionField?.warnings?.find(
-      (warning) => !warning.ignored,
-    );
-
   const bannerWarningCount =
     transactionHook?.getAllFieldsWithNotIgnoredWarnings().length ?? 0;
   const bannerWarnings = transactionHook?.getAllNotIgnoredWarnings() ?? [];
@@ -183,7 +180,7 @@ export const EvmOperation = ({
           )}
 
           {transactionHook &&
-            (bannerWarningCount > 0 || duplicateWarning) && (
+            (bannerWarningCount > 0 || transactionHook.hasRecentDuplicate) && (
               <div className="evm-risk-alerts-stack">
                 {bannerWarningCount > 0 && (
                   <EvmRiskAlertBanner
@@ -192,12 +189,10 @@ export const EvmOperation = ({
                     onReviewClick={() => transactionHook.openWarningsPopup()}
                   />
                 )}
-                {duplicateWarning && (
-                  <EvmRiskWarningAlert
-                    warning={duplicateWarning}
-                    onReviewClick={() =>
-                      transactionHook.openWarningsPopup({ type: 'duplicate' })
-                    }
+                {transactionHook.hasRecentDuplicate && (
+                  <EvmRiskStaticAlert
+                    level={EvmTransactionWarningLevel.LOW}
+                    message="evm_warning_possible_duplicated_transaction"
                     dataTestId="evm-duplicate-transaction-alert"
                   />
                 )}

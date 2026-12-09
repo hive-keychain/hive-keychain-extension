@@ -6288,8 +6288,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "此交易與你處理過的一筆交易相似。可能是惡意交易。",
-    "description": "Possible duplicated malicious transaction"
+    "message": "你最近在此網站提交過一筆相同的交易。請先查看該交易的狀態，再決定是否重新傳送。",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "傳送於 $1",
