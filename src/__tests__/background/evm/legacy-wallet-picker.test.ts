@@ -29,7 +29,7 @@ const makePort = (name: string, sender: chrome.runtime.MessageSender) => {
   };
 };
 
-const setup = () => {
+const setup = (icon?: string) => {
   const accept = jest.fn();
   const create = jest.fn((_, complete) => complete({ id: 4 }));
   const remove = jest.fn();
@@ -68,7 +68,10 @@ const setup = () => {
     origin: 'https://untrusted.example',
     documentIdentity: 'identity',
     lifecycleId: 'lifecycle',
-    candidates: [{ id: 0 }, { id: 1, name: 'Rabby', walletId: 'io.rabby' }],
+    candidates: [
+      { id: 0 },
+      { id: 1, name: 'Rabby', walletId: 'io.rabby', icon },
+    ],
   });
   const url = create.mock.calls[0][0].url as string;
   const dialog = makePort(
@@ -83,6 +86,27 @@ const setup = () => {
 };
 
 afterEach(() => jest.restoreAllMocks());
+
+it.each([
+  ['data:image/svg+xml,%3Csvg/%3E', 'data:image/svg+xml,%3Csvg/%3E'],
+  ['https://example.test/logo.svg', undefined],
+  ['data:text/html,%3Csvg/%3E', undefined],
+  [`data:image/png;base64,${'A'.repeat(64 * 1024)}`, undefined],
+])(
+  'only forwards bounded inline image data to the chooser',
+  (input, expected) => {
+    const { content, dialog } = setup(input);
+    expect(dialog.port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidates: [
+          expect.objectContaining({ id: 0 }),
+          expect.objectContaining({ id: 1, icon: expected }),
+        ],
+      }),
+    );
+    content.depart();
+  },
+);
 
 it('uses the browser origin and saves the optional global and site preferences independently', async () => {
   const { content, dialog, setGlobal, setSite } = setup();

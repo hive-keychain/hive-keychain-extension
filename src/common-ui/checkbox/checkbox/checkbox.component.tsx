@@ -9,6 +9,7 @@ export interface CheckboxProps {
   title?: string;
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
   checked: boolean;
   skipTranslation?: boolean;
   dataTestId?: string;
@@ -38,6 +39,7 @@ const getCheckbox = (props: CheckboxProps) => {
         disabled={props.disabled}
         aria-label={props.ariaLabel}
         aria-labelledby={props.ariaLabelledBy}
+        aria-describedby={props.ariaDescribedBy}
         data-testid={props.extraDataTestIdOnInput}
         onChange={(event) => props.onChange(event.target.checked)}
       />

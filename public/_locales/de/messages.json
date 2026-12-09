@@ -6595,9 +6595,6 @@
   "evm_legacy_wallet_picker_wallets": {
     "message": "Verfügbare Wallets"
   },
-  "evm_legacy_wallet_picker_unknown": {
-    "message": "Browser-Wallet $1"
-  },
   "evm_legacy_wallet_remember": {
     "message": "Für diese Website merken"
   },
@@ -6621,6 +6618,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "Deine Wallet-Auswahl konnte nicht gespeichert werden."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Globale Einstellung verwenden"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Priorisieren Sie die Verwendung von Keychain gegenüber anderen Wallets auf Websites, die nicht alle verfügbaren Wallets auflisten.",

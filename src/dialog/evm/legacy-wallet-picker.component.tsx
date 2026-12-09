@@ -5,7 +5,12 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { Theme } from '@popup/theme.context';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
-import ButtonComponent from 'src/common-ui/button/button.component';
+import ButtonComponent, {
+  ButtonType,
+} from 'src/common-ui/button/button.component';
+import CheckboxComponent from 'src/common-ui/checkbox/checkbox/checkbox.component';
+import { SVGIcons } from 'src/common-ui/icons.enum';
+import { SelectionCardComponent } from 'src/common-ui/selection-card/selection-card.component';
 import { I18nUtils } from 'src/utils/i18n.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
@@ -19,7 +24,7 @@ export const LegacyWalletPicker = ({ pickerId }: Props) => {
     origin: string;
     candidates: LegacyWalletCandidate[];
   }>();
-  const [selectedId, setSelectedId] = useState<number>();
+  const [selectedId, setSelectedId] = useState(0);
   const [remember, setRemember] = useState(false);
   const [prefer, setPrefer] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -44,6 +49,12 @@ export const LegacyWalletPicker = ({ pickerId }: Props) => {
   }, [pickerId]);
 
   const selected = pick?.candidates.find(({ id }) => id === selectedId);
+  const selectWallet = (id: number) => {
+    if (selectedId === id) return;
+    setSelectedId(id);
+    setRemember(false);
+    setPrefer(false);
+  };
   const onConfirm = () => {
     if (!selected || submitting) return;
     setSubmitting(true);
@@ -56,63 +67,77 @@ export const LegacyWalletPicker = ({ pickerId }: Props) => {
 
   if (!pick) return null;
   return (
-    <main className={`theme ${theme} legacy-wallet-picker`}>
-      <h1>{I18nUtils.getMessage('evm_legacy_wallet_picker_title')}</h1>
-      <p>{pick.origin}</p>
-      <fieldset disabled={submitting}>
-        <legend>
-          {I18nUtils.getMessage('evm_legacy_wallet_picker_wallets')}
-        </legend>
-        {pick.candidates.map((candidate) => (
-          <label key={candidate.id}>
-            <input
-              type="radio"
-              name="legacy-wallet"
-              checked={selectedId === candidate.id}
-              onChange={() => {
-                setSelectedId(candidate.id);
-                setRemember(false);
-                setPrefer(false);
-              }}
-            />
-            {candidate.name ??
-              I18nUtils.getMessage('evm_legacy_wallet_picker_unknown', [
-                String(candidate.id),
-              ])}
-          </label>
-        ))}
-      </fieldset>
-      {selected?.walletId && (
-        <label>
-          <input
-            type="checkbox"
-            checked={remember}
-            disabled={submitting}
-            onChange={(event) => setRemember(event.target.checked)}
-          />
-          {I18nUtils.getMessage('evm_legacy_wallet_remember')}
-        </label>
-      )}
-      {selected?.id === 0 && (
-        <div>
-          <label>
-            <input
-              type="checkbox"
-              checked={prefer}
-              disabled={submitting}
-              aria-describedby="legacy-wallet-prefer-hint"
-              onChange={(event) => setPrefer(event.target.checked)}
-            />
-            {I18nUtils.getMessage('evm_legacy_wallet_always_prefer')}
-          </label>
-          <p id="legacy-wallet-prefer-hint">
-            {I18nUtils.getMessage('evm_legacy_wallet_always_prefer_hint')}
-          </p>
+    <main
+      className={`theme ${theme} legacy-wallet-picker`}
+      aria-labelledby="legacy-wallet-picker-title"
+    >
+      <header>
+        <h1 id="legacy-wallet-picker-title">
+          {I18nUtils.getMessage('evm_legacy_wallet_picker_title')}
+        </h1>
+        <p>{pick.origin}</p>
+      </header>
+      <div className="legacy-wallet-picker-content">
+        <div
+          className="legacy-wallet-picker-cards"
+          role="group"
+          aria-label={I18nUtils.getMessage('evm_legacy_wallet_picker_wallets')}
+        >
+          {pick.candidates
+            .filter(({ name, isBrowserDefault }) => name || isBrowserDefault)
+            .map((candidate) => (
+              <SelectionCardComponent
+                key={candidate.id}
+                label={
+                  candidate.name ??
+                  I18nUtils.getMessage('evm_legacy_wallet_browser_default')
+                }
+                icon={
+                  candidate.id === 0
+                    ? SVGIcons.KEYCHAIN_LOGO_ROUND
+                    : SVGIcons.RESOURCE_ITEM_WALLET
+                }
+                inlineIcon={candidate.id === 0 ? undefined : candidate.icon}
+                className={
+                  candidate.id === 0 ? undefined : 'browser-wallet-card'
+                }
+                selected={selectedId === candidate.id}
+                disabled={submitting}
+                onSelect={() => selectWallet(candidate.id)}
+              />
+            ))}
         </div>
-      )}
-      <div className="legacy-wallet-picker-actions">
+        {selected?.walletId && (
+          <div className="legacy-wallet-picker-preferences">
+            <CheckboxComponent
+              title="evm_legacy_wallet_remember"
+              dataTestId="legacy-wallet-remember"
+              checked={remember}
+              disabled={submitting}
+              onChange={setRemember}
+            />
+            {selected.id === 0 && (
+              <div>
+                <CheckboxComponent
+                  title="evm_legacy_wallet_always_prefer"
+                  dataTestId="legacy-wallet-prefer"
+                  ariaDescribedBy="legacy-wallet-prefer-hint"
+                  checked={prefer}
+                  disabled={submitting}
+                  onChange={setPrefer}
+                />
+                <p id="legacy-wallet-prefer-hint">
+                  {I18nUtils.getMessage('evm_legacy_wallet_always_prefer_hint')}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <footer className="legacy-wallet-picker-actions">
         <ButtonComponent
           label="dialog_cancel"
+          type={ButtonType.ALTERNATIVE}
           onClick={() => port.current?.postMessage({ id: null })}
           disabled={submitting}
         />
@@ -121,7 +146,7 @@ export const LegacyWalletPicker = ({ pickerId }: Props) => {
           onClick={onConfirm}
           disabled={!selected || submitting}
         />
-      </div>
+      </footer>
     </main>
   );
 };

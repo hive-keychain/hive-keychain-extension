@@ -11,9 +11,20 @@ import React, { useEffect, useState } from 'react';
 import { connect, ConnectedProps } from 'react-redux';
 import ButtonComponent from 'src/common-ui/button/button.component';
 import { CheckboxPanelComponent } from 'src/common-ui/checkbox/checkbox-panel/checkbox-panel.component';
+import { ComplexeCustomSelect } from 'src/common-ui/custom-select/custom-select.component';
 import { ArrayUtils } from 'src/utils/array.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
+
+const LEGACY_WALLET_MODES: { value: LegacyWalletMode; label: string }[] = [
+  { value: 'ask', label: 'evm_legacy_wallet_ask' },
+  {
+    value: 'prefer-keychain',
+    label: 'evm_provider_compatibility_prefer_title',
+  },
+  { value: 'browser-default', label: 'evm_legacy_wallet_browser_default' },
+];
+
 const SettingsEvmPage = ({ setTitleContainerProperties }: PropsFromRedux) => {
   const [evmSettings, setEvmSettings] = useState<EvmSettings>();
   const [displaySaveButton, setDisplaySaveButton] = useState(false);
@@ -74,6 +85,16 @@ const SettingsEvmPage = ({ setTitleContainerProperties }: PropsFromRedux) => {
     }
   };
 
+  const legacyWalletOptions = LEGACY_WALLET_MODES.map(({ value, label }) => ({
+    value,
+    label: I18nUtils.getMessage(label),
+  }));
+  const selectedLegacyWalletMode =
+    legacyWalletOptions.find(
+      ({ value }) =>
+        value === evmSettings?.providerCompatibility.legacyWalletMode,
+    ) ?? legacyWalletOptions[0];
+
   return (
     <div className="settings-evm-page" data-testid="SETTINGS_EVM-page">
       {evmSettings && (
@@ -89,34 +110,26 @@ const SettingsEvmPage = ({ setTitleContainerProperties }: PropsFromRedux) => {
               {I18nUtils.getMessage('evm_provider_compatibility_reload_note')}
             </div>
             <div className="section-fields">
-              <select
-                aria-label={I18nUtils.getMessage(
+              <ComplexeCustomSelect
+                ariaLabel={I18nUtils.getMessage(
                   'evm_menu_provider_compatibility',
                 )}
-                value={evmSettings.providerCompatibility.legacyWalletMode}
-                onChange={(event) => {
+                options={legacyWalletOptions}
+                selectedItem={selectedLegacyWalletMode}
+                background="white"
+                selectHandleDataTestId="evm-legacy-wallet-mode-select"
+                setSelectedItem={({ value }) => {
+                  if (value === selectedLegacyWalletMode.value) return;
                   setEvmSettings({
                     ...evmSettings,
                     providerCompatibility: {
-                      legacyWalletMode: event.target.value as LegacyWalletMode,
+                      legacyWalletMode: value,
                     },
                   });
                   setModeChanged(true);
                   setDisplaySaveButton(true);
                 }}
-              >
-                <option value="ask">
-                  {I18nUtils.getMessage('evm_legacy_wallet_ask')}
-                </option>
-                <option value="prefer-keychain">
-                  {I18nUtils.getMessage(
-                    'evm_provider_compatibility_prefer_title',
-                  )}
-                </option>
-                <option value="browser-default">
-                  {I18nUtils.getMessage('evm_legacy_wallet_browser_default')}
-                </option>
-              </select>
+              />
             </div>
             {Object.keys(siteChoices).length > 0 && (
               <div className="section-fields">

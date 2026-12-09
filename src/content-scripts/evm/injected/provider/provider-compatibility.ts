@@ -6,12 +6,14 @@ import {
   isLegacyWalletId,
   KEYCHAIN_LEGACY_WALLET_ID,
   LEGACY_WALLET_PICKER_TIMEOUT,
+  LEGACY_WALLET_PICKER_ICON_BUDGET,
   LEGACY_WALLET_POLICY,
   LEGACY_WALLET_REQUEST,
   LEGACY_WALLET_RESPONSE,
   LegacyWalletCandidate,
   LegacyWalletPolicy,
 } from '@interfaces/legacy-wallet.interface';
+import { ImageUrlUtils } from 'src/utils/image-url.utils';
 import EventEmitter from 'events';
 import {
   createLegacyRpcMethods,
@@ -82,6 +84,17 @@ const isAccountConnection = ({ method, params }: RequestArguments) => {
   );
 };
 
+const fitPickerIcons = (candidates: LegacyWalletCandidate[]) => {
+  let remaining = LEGACY_WALLET_PICKER_ICON_BUDGET;
+  return candidates.map((candidate) => {
+    if (!candidate.icon) return candidate;
+    const length = JSON.stringify(candidate.icon).length;
+    if (length > remaining) return { ...candidate, icon: undefined };
+    remaining -= length;
+    return candidate;
+  });
+};
+
 const requestBridge = <T>(
   page: InjectedWindow,
   kind: 'policy' | 'pick',
@@ -113,7 +126,11 @@ const requestBridge = <T>(
     page.addEventListener('message', onMessage);
     page.document.dispatchEvent(
       new CustomEvent(LEGACY_WALLET_REQUEST, {
-        detail: JSON.stringify({ id, kind, candidates }),
+        detail: JSON.stringify({
+          id,
+          kind,
+          candidates: candidates && fitPickerIcons(candidates),
+        }),
       }),
     );
   });
@@ -122,7 +139,7 @@ export const createLegacyWalletProvider = (
   keychain: LegacyEthereumProvider,
   getChoices: () => WalletChoice[],
   getLegacyDefault: () => LegacyEthereumProvider,
-  getPolicy: () => Promise<LegacyWalletPolicy>,
+  getPolicy: (refreshDiscovery: boolean) => Promise<LegacyWalletPolicy>,
   pick: Picker,
 ) => {
   const events = new EventEmitter();
@@ -135,6 +152,7 @@ export const createLegacyWalletProvider = (
     policy: LegacyWalletPolicy,
     choices: WalletChoice[],
   ) => {
+    if (choices.length === 1) return choices[0].provider;
     if (policy.walletId) {
       const matches = choices.filter(
         ({ candidate }) => candidate.walletId === policy.walletId,
@@ -143,7 +161,30 @@ export const createLegacyWalletProvider = (
     }
     if (policy.mode === 'prefer-keychain') return keychain;
     if (policy.mode === 'browser-default') return getLegacyDefault();
-    if (choices.length === 1) return choices[0].provider;
+  };
+
+  const getPickerChoices = (choices: WalletChoice[]): WalletChoice[] => {
+    const namedChoices = choices.filter(
+      ({ provider, candidate }) =>
+        provider === keychain ||
+        (candidate.name && candidate.name !== 'Hive Keychain'),
+    );
+    if (namedChoices.length > 1) return namedChoices;
+
+    // Legacy wrappers often duplicate an announced wallet under a different object identity.
+    const browserDefault = getLegacyDefault();
+    const fallback = choices.find(
+      ({ provider }) => provider !== keychain && provider === browserDefault,
+    );
+    if (!fallback) return namedChoices;
+
+    return [
+      ...namedChoices,
+      {
+        provider: browserDefault,
+        candidate: { id: fallback.candidate.id, isBrowserDefault: true },
+      },
+    ];
   };
 
   const resolveSelection = async (
@@ -152,8 +193,15 @@ export const createLegacyWalletProvider = (
   ) => {
     let provider = chooseImmediateProvider(policy, choices);
     if (!provider) {
-      const id = await pick(choices.map(({ candidate }) => candidate));
-      provider = choices.find(({ candidate }) => candidate.id === id)?.provider;
+      const pickerChoices = getPickerChoices(choices);
+      if (pickerChoices.length === 1) {
+        provider = pickerChoices[0].provider;
+      } else {
+        const id = await pick(pickerChoices.map(({ candidate }) => candidate));
+        provider = pickerChoices.find(
+          ({ candidate }) => candidate.id === id,
+        )?.provider;
+      }
     }
     if (!provider) throw ProviderRpcErrorList.userReject;
     selected = provider;
@@ -166,11 +214,12 @@ export const createLegacyWalletProvider = (
   const routeRequest = async (args: RequestArguments): Promise<unknown> => {
     const previousSelection = getSelected();
     if (previousSelection) return previousSelection.request(args);
-    const policy = await getPolicy();
+    const isConnection = isAccountConnection(args);
+    const policy = await getPolicy(isConnection);
     const concurrentSelection = getSelected();
     if (concurrentSelection) return concurrentSelection.request(args);
     const choices = getChoices();
-    if (isAccountConnection(args)) {
+    if (isConnection) {
       pendingSelection ??= resolveSelection(policy, choices).finally(() => {
         pendingSelection = undefined;
       });
@@ -181,8 +230,8 @@ export const createLegacyWalletProvider = (
     if (args.method === 'eth_chainId' || args.method === 'net_version')
       return (immediate ?? getLegacyDefault()).request(args);
     if (immediate && !pendingSelection) {
-      // Reconnecting dApps can already have wallet permissions from an earlier visit.
-      return (await resolveSelection(policy, choices)).request(args);
+      // Initialization can run before other wallets announce. Pin the provider only on connection.
+      return immediate.request(args);
     }
     throw ProviderRpcErrorList.unauthorized;
   };
@@ -209,7 +258,9 @@ export const createLegacyWalletProvider = (
   return Object.defineProperties(facade, {
     selectedAddress: { get: () => selected?.selectedAddress ?? null },
     chainId: { get: () => (selected ?? getLegacyDefault()).chainId },
-    networkVersion: { get: () => (selected ?? getLegacyDefault()).networkVersion ?? null },
+    networkVersion: {
+      get: () => (selected ?? getLegacyDefault()).networkVersion ?? null,
+    },
     providers: { get: () => getChoices().map(({ provider }) => provider) },
   }) as typeof facade & LegacyEthereumProvider;
 };
@@ -248,8 +299,8 @@ const createController = (
 
   const getChoices = () =>
     Array.from(choices, ([provider, candidate]) => ({ provider, candidate }));
-  const getPolicy = () => {
-    if (!discoveryRequested) {
+  const getPolicy = (refreshDiscovery: boolean) => {
+    if (refreshDiscovery || !discoveryRequested) {
       discoveryRequested = true;
       page.dispatchEvent(new Event('eip6963:requestProvider'));
     }
@@ -313,11 +364,12 @@ const createController = (
         trackProvider(detail?.provider);
         const candidate = choices.get(detail?.provider);
         if (!candidate || candidate.id === 0) return;
-        const { name, rdns } = detail.info ?? {};
+        const { name, rdns, icon } = detail.info ?? {};
         if (typeof name === 'string' && name.trim())
           candidate.name = name.trim().slice(0, 80);
         if (isLegacyWalletId(rdns) && rdns !== KEYCHAIN_LEGACY_WALLET_ID)
           candidate.walletId = rdns;
+        candidate.icon = ImageUrlUtils.getSafeInlineImageUrl(icon);
       } catch {
         // An invalid announcement must not interrupt provider discovery.
       }

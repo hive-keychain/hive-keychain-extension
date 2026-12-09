@@ -6595,9 +6595,6 @@
   "evm_legacy_wallet_picker_wallets": {
     "message": "Carteras disponibles"
   },
-  "evm_legacy_wallet_picker_unknown": {
-    "message": "Cartera del navegador $1"
-  },
   "evm_legacy_wallet_remember": {
     "message": "Recordar para este sitio"
   },
@@ -6621,6 +6618,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "No se pudo guardar tu preferencia de cartera."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Usar la configuración global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Priorice el uso de Keychain sobre otras billeteras en sitios web que no enumeran todas las billeteras disponibles.",

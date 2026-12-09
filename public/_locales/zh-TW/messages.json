@@ -6595,9 +6595,6 @@
   "evm_legacy_wallet_picker_wallets": {
     "message": "可用錢包"
   },
-  "evm_legacy_wallet_picker_unknown": {
-    "message": "瀏覽器錢包 $1"
-  },
   "evm_legacy_wallet_remember": {
     "message": "記住此網站的選擇"
   },
@@ -6621,6 +6618,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "無法儲存你的錢包偏好。"
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "使用全域設定"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "在未列出所有可用錢包的網站上，優先使用 Keychain 而不是其他錢包。",

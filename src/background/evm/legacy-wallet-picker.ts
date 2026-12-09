@@ -11,6 +11,7 @@ import {
 import { EvmSettingsUtils } from '@popup/evm/utils/evm-settings.utils';
 import { LegacyWalletSettingsUtils } from '@popup/evm/utils/legacy-wallet-settings.utils';
 import { getOriginFromMessageSender } from 'src/utils/browser-origin.utils';
+import { ImageUrlUtils } from 'src/utils/image-url.utils';
 import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
 
 const readCandidates = (value: unknown): LegacyWalletCandidate[] => {
@@ -27,10 +28,12 @@ const readCandidates = (value: unknown): LegacyWalletCandidate[] => {
       return [];
     const name =
       typeof item.name === 'string' ? item.name.trim().slice(0, 80) : undefined;
+    const isBrowserDefault = item.id !== 0 && item.isBrowserDefault === true;
     const walletId =
       item.id === 0
         ? KEYCHAIN_LEGACY_WALLET_ID
-        : isLegacyWalletId(item.walletId) &&
+        : !isBrowserDefault &&
+            isLegacyWalletId(item.walletId) &&
             item.walletId !== KEYCHAIN_LEGACY_WALLET_ID
           ? item.walletId
           : undefined;
@@ -39,21 +42,28 @@ const readCandidates = (value: unknown): LegacyWalletCandidate[] => {
       name:
         item.id === 0
           ? 'Hive Keychain'
-          : name === 'Hive Keychain'
+          : isBrowserDefault || name === 'Hive Keychain'
             ? undefined
             : name,
       walletId,
+      ...(isBrowserDefault ? { isBrowserDefault } : {}),
+      icon:
+        item.id === 0 || isBrowserDefault
+          ? undefined
+          : ImageUrlUtils.getSafeInlineImageUrl(item.icon),
     });
   }
   if (!candidates.some(({ id }) => id === 0)) return [];
-  return candidates.map((candidate) => ({
-    ...candidate,
-    walletId:
-      candidates.filter(({ walletId }) => walletId === candidate.walletId)
-        .length === 1
-        ? candidate.walletId
-        : undefined,
-  }));
+  return candidates
+    .filter(({ name, isBrowserDefault }) => name || isBrowserDefault)
+    .map((candidate) => ({
+      ...candidate,
+      walletId:
+        candidates.filter(({ walletId }) => walletId === candidate.walletId)
+          .length === 1
+          ? candidate.walletId
+          : undefined,
+    }));
 };
 
 type PendingPicker = {

@@ -6865,7 +6865,6 @@
     "message": "Choose a wallet for this site"
   },
   "evm_legacy_wallet_picker_wallets": { "message": "Available wallets" },
-  "evm_legacy_wallet_picker_unknown": { "message": "Browser wallet $1" },
   "evm_legacy_wallet_remember": { "message": "Remember for this site" },
   "evm_legacy_wallet_always_prefer": {
     "message": "Always prefer Keychain on legacy dApps"
@@ -6883,6 +6882,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "Could not save your wallet preference."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Use global setting"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioritize the use of Keychain over other wallets on websites that do not list all available wallets.",

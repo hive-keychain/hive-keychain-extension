@@ -6595,9 +6595,6 @@
   "evm_legacy_wallet_picker_wallets": {
     "message": "Carteiras disponíveis"
   },
-  "evm_legacy_wallet_picker_unknown": {
-    "message": "Carteira do navegador $1"
-  },
   "evm_legacy_wallet_remember": {
     "message": "Lembrar para este site"
   },
@@ -6621,6 +6618,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "Não foi possível salvar sua preferência de carteira."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Usar a configuração global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Priorize o uso de Keychain em detrimento de outras carteiras em sites que não listam todas as carteiras disponíveis.",

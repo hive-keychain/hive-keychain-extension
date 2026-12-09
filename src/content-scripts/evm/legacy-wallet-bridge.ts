@@ -1,5 +1,6 @@
 import {
   LEGACY_WALLET_POLICY,
+  LEGACY_WALLET_PICKER_MESSAGE_LIMIT,
   LEGACY_WALLET_PORT,
   LEGACY_WALLET_REQUEST,
   LEGACY_WALLET_RESPONSE,
@@ -70,7 +71,11 @@ export const initializeLegacyWalletBridge = (lifecycle: DocumentLifecycle) => {
 
   document.addEventListener(LEGACY_WALLET_REQUEST, (event) => {
     const detail: unknown = (event as CustomEvent).detail;
-    if (typeof detail !== 'string' || detail.length > 8192) return;
+    if (
+      typeof detail !== 'string' ||
+      detail.length > LEGACY_WALLET_PICKER_MESSAGE_LIMIT
+    )
+      return;
     try {
       const { id, kind, candidates } = JSON.parse(detail);
       if (

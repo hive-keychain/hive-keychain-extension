@@ -2,6 +2,9 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import {
   LEGACY_WALLET_POLICY,
+  LEGACY_WALLET_REQUEST,
+  LEGACY_WALLET_RESPONSE,
+  LegacyWalletCandidate,
   LegacyWalletPolicy,
 } from '@interfaces/legacy-wallet.interface';
 import EventEmitter from 'events';
@@ -26,6 +29,7 @@ const createPage = () => {
   Object.defineProperties(page, {
     top: { value: page },
     location: { value: { origin: 'https://example.test' } },
+    document: { value: new EventTarget() },
   });
   return page;
 };
@@ -46,12 +50,15 @@ const setupPicker = (
   const keychain = makeProvider('keychain');
   const external = makeProvider('external');
   const choices = [
-    { provider: keychain, candidate: { id: 0, walletId: 'keychain' } },
+    {
+      provider: keychain,
+      candidate: { id: 0, name: 'Hive Keychain', walletId: 'keychain' },
+    },
   ];
   if (includeExternal)
     choices.push({
       provider: external,
-      candidate: { id: 1, walletId: 'io.example' },
+      candidate: { id: 1, name: 'External', walletId: 'io.example' },
     });
   const pick = jest.fn<() => Promise<number | null>>().mockResolvedValue(1);
   const wrapper = createLegacyWalletProvider(
@@ -65,6 +72,134 @@ const setupPicker = (
 };
 
 describe('legacy EVM compatibility', () => {
+  it.each([true, false])(
+    'shows only usable choices when a named external wallet is present: %p',
+    async (hasNamedWallet) => {
+      const keychain = makeProvider('keychain');
+      const browserDefault = makeProvider('browser-default');
+      const unnamed = makeProvider('unnamed');
+      const external = makeProvider('external');
+      const choices: {
+        provider: typeof keychain;
+        candidate: LegacyWalletCandidate;
+      }[] = [
+        { provider: keychain, candidate: { id: 0, name: 'Hive Keychain' } },
+        { provider: browserDefault, candidate: { id: 1 } },
+        { provider: unnamed, candidate: { id: 2 } },
+      ];
+      if (hasNamedWallet)
+        choices.push({
+          provider: external,
+          candidate: { id: 3, name: 'External' },
+        });
+      const pick = jest
+        .fn<() => Promise<number | null>>()
+        .mockResolvedValue(hasNamedWallet ? 3 : 1);
+      const wrapper = createLegacyWalletProvider(
+        keychain,
+        () => choices,
+        () => browserDefault,
+        async () => ({ mode: 'ask' }),
+        pick,
+      );
+
+      await expect(wrapper.request(accountRequest)).resolves.toEqual([
+        hasNamedWallet ? 'external' : 'browser-default',
+      ]);
+      expect(pick).toHaveBeenCalledWith([
+        { id: 0, name: 'Hive Keychain' },
+        hasNamedWallet
+          ? { id: 3, name: 'External' }
+          : { id: 1, isBrowserDefault: true },
+      ]);
+      expect(unnamed.request).not.toHaveBeenCalled();
+    },
+  );
+
+  it('includes the announced logo on the matching wallet in the picker request', async () => {
+    const page = createPage();
+    const keychain = makeProvider('keychain') as unknown as EvmProvider;
+    const external = makeProvider('external');
+    const icon = 'data:image/svg+xml,%3Csvg/%3E';
+    const capture = jest.fn();
+    ensureProviderCompatibility(page, keychain);
+    applyPolicy(page, { mode: 'ask' });
+    page.dispatchEvent(
+      new CustomEvent('eip6963:announceProvider', {
+        detail: {
+          provider: external,
+          info: { name: 'External', rdns: 'io.example', icon },
+        },
+      }),
+    );
+    page.document.addEventListener(LEGACY_WALLET_REQUEST, (event) => {
+      const { id, candidates } = JSON.parse((event as CustomEvent).detail);
+      capture(candidates);
+      page.dispatchEvent(
+        Object.assign(new Event('message'), {
+          source: page,
+          origin: page.location.origin,
+          data: { type: LEGACY_WALLET_RESPONSE, id, value: 1 },
+        }),
+      );
+    });
+    await expect(page.ethereum?.request(accountRequest)).resolves.toEqual([
+      'external',
+    ]);
+    expect(capture).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 0 }),
+      expect.objectContaining({ id: 1, name: 'External', icon }),
+    ]);
+  });
+
+  it('refreshes wallet discovery on connect after a dApp initializes through Keychain', async () => {
+    const page = createPage();
+    const keychain = makeProvider('keychain');
+    const rabby = makeProvider('rabby');
+    const metamask = makeProvider('metamask');
+    const capture = jest.fn();
+    ensureProviderCompatibility(page, keychain as unknown as EvmProvider);
+    applyPolicy(page, { mode: 'ask' });
+
+    await expect(
+      page.ethereum?.request({ method: EvmRequestMethod.GET_BLOCK_NUMBER }),
+    ).resolves.toEqual(['keychain']);
+
+    page.addEventListener('eip6963:requestProvider', () => {
+      for (const [provider, name, rdns] of [
+        [rabby, 'Rabby', 'io.rabby'],
+        [metamask, 'MetaMask', 'io.metamask'],
+      ]) {
+        page.dispatchEvent(
+          new CustomEvent('eip6963:announceProvider', {
+            detail: { provider, info: { name, rdns } },
+          }),
+        );
+      }
+    });
+    page.document.addEventListener(LEGACY_WALLET_REQUEST, (event) => {
+      const { id, candidates } = JSON.parse((event as CustomEvent).detail);
+      capture(candidates);
+      page.dispatchEvent(
+        Object.assign(new Event('message'), {
+          source: page,
+          origin: page.location.origin,
+          data: { type: LEGACY_WALLET_RESPONSE, id, value: 2 },
+        }),
+      );
+    });
+
+    await expect(page.ethereum?.request(accountRequest)).resolves.toEqual([
+      'metamask',
+    ]);
+    expect(capture).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 0, name: 'Hive Keychain' }),
+      expect.objectContaining({ id: 1, name: 'Rabby' }),
+      expect.objectContaining({ id: 2, name: 'MetaMask' }),
+    ]);
+    expect(keychain.request).toHaveBeenCalledTimes(1);
+    expect(rabby.request).not.toHaveBeenCalled();
+  });
   it('leaves a locked incumbent and its request method intact', async () => {
     const page = createPage();
     const external = makeProvider('external');
@@ -152,6 +287,17 @@ describe('legacy EVM compatibility', () => {
 
   it('uses Keychain directly for a legacy-only dApp when no other wallet is present', async () => {
     const { wrapper, pick } = setupPicker({ mode: 'ask' }, false);
+    await expect(wrapper.request(accountRequest)).resolves.toEqual([
+      'keychain',
+    ]);
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('skips the picker when only Keychain is available and a remembered external wallet is unavailable', async () => {
+    const { wrapper, pick } = setupPicker(
+      { mode: 'ask', walletId: 'io.missing' },
+      false,
+    );
     await expect(wrapper.request(accountRequest)).resolves.toEqual([
       'keychain',
     ]);

@@ -6625,9 +6625,6 @@
   "evm_legacy_wallet_picker_wallets": {
     "message": "Portefeuilles disponibles"
   },
-  "evm_legacy_wallet_picker_unknown": {
-    "message": "Portefeuille du navigateur $1"
-  },
   "evm_legacy_wallet_remember": {
     "message": "Mémoriser pour ce site"
   },
@@ -6651,6 +6648,9 @@
   },
   "evm_legacy_wallet_save_failed": {
     "message": "Impossible d’enregistrer votre préférence de portefeuille."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Utiliser le réglage global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioriser l’utilisation de Keychain par rapport aux autres portefeuilles sur les sites web qui ne listent pas tous les portefeuilles disponibles.",
