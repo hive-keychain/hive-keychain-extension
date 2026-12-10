@@ -11,6 +11,7 @@ import Logger from 'src/utils/logger.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 const DIALOG_WIDTH = 435;
+const DIALOG_PAGE = 'dialog.html';
 const DIALOG_READY_RETRY_MS = 25;
 const DIALOG_READY_TIMEOUT_MS = 5_000;
 let dialogWindowActions: Promise<void> = Promise.resolve();
@@ -27,10 +28,17 @@ const getCurrentWindow = () =>
     chrome.windows.getCurrent((window) => resolve(window));
   });
 
-const dialogWindowExists = (windowId: number) =>
+const isApprovalDialogWindow = (windowId: number, popupHtml = DIALOG_PAGE) =>
   new Promise<boolean>((resolve) => {
-    chrome.windows.get(windowId, (window) => {
-      resolve(!chrome.runtime.lastError && window?.id === windowId);
+    const dialogUrl = chrome.runtime.getURL(popupHtml);
+    chrome.windows.get(windowId, { populate: true }, (window) => {
+      resolve(
+        !chrome.runtime.lastError &&
+          window?.id === windowId &&
+          window.type === 'popup' &&
+          window.tabs?.length === 1 &&
+          (window.tabs[0].pendingUrl ?? window.tabs[0].url) === dialogUrl,
+      );
     });
   });
 
@@ -66,18 +74,21 @@ const cancelClosedDialog = async (windowId: number) => {
   await clearDialogWindowId();
 };
 
-const closeDialogWindow = (windowId: number) =>
-  new Promise<void>((resolve) => {
+const closeDialogWindow = async (windowId: number, popupHtml?: string) => {
+  if (!(await isApprovalDialogWindow(windowId, popupHtml))) return;
+  await new Promise<void>((resolve) => {
     chrome.windows.remove(windowId, () => {
       void chrome.runtime.lastError;
       resolve();
     });
   });
+};
 
 const waitForDialogReady = (
   windowId: number,
   callback: () => void,
   focus: boolean,
+  popupHtml: string,
 ) => {
   if (dialogReadiness?.windowId !== windowId) {
     dialogReadiness = { windowId, attempt: 0 };
@@ -99,7 +110,7 @@ const waitForDialogReady = (
           return;
         }
         await cancelClosedDialog(windowId);
-        await closeDialogWindow(windowId);
+        await closeDialogWindow(windowId, popupHtml);
       });
     })
     .catch((error) =>
@@ -148,7 +159,7 @@ const updateExistingDialog = async (
 export const createOrUpdateDialog = (
   callback: () => void,
   requestHandler?: HiveRequestsHandler | EvmRequestHandler,
-  popupHtml = 'dialog.html',
+  popupHtml = DIALOG_PAGE,
   height = 600,
   options?: CreateOrUpdateDialogOptions,
 ) =>
@@ -157,21 +168,26 @@ export const createOrUpdateDialog = (
     const windowId = await readDialogWindowId();
 
     if (windowId) {
-      if (!focus && !(await dialogWindowExists(windowId))) {
+      if (await isApprovalDialogWindow(windowId, popupHtml)) {
+        try {
+          if (focus) {
+            await updateExistingDialog(windowId, height, true);
+          }
+          requestHandler?.setWindowId(windowId);
+          waitForDialogReady(windowId, callback, focus, popupHtml);
+          return;
+        } catch (error) {
+          Logger.error('error in update window', error);
+        }
+      } else if (!focus) {
         await cancelClosedDialog(windowId);
         return;
       }
-      try {
-        if (focus) {
-          await updateExistingDialog(windowId, height, true);
-        }
-        requestHandler?.setWindowId(windowId);
-        await saveDialogWindowId(windowId);
-        waitForDialogReady(windowId, callback, focus);
-        return;
-      } catch (error) {
-        Logger.error('error in update window', error);
-      }
+
+      // The new request is already queued. Forget the stale window without
+      // treating it as a user closing the approval for that request.
+      if (dialogReadiness?.windowId === windowId) dialogReadiness = undefined;
+      await clearDialogWindowId();
     }
 
     await createDialog(callback, requestHandler, popupHtml, height, focus);
@@ -180,7 +196,7 @@ export const createOrUpdateDialog = (
 const createDialog = async (
   callback: () => void,
   requestHandler?: HiveRequestsHandler | EvmRequestHandler,
-  popupHtml = 'dialog.html',
+  popupHtml = DIALOG_PAGE,
   height = 600,
   focus = true,
 ) => {
@@ -222,7 +238,7 @@ const createDialog = async (
   });
   requestHandler?.setWindowId(windowId);
   await saveDialogWindowId(windowId);
-  waitForDialogReady(windowId, callback, focus);
+  waitForDialogReady(windowId, callback, focus, popupHtml);
 };
 
 /* istanbul ignore next */

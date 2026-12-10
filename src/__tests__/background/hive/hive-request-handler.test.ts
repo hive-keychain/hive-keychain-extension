@@ -252,6 +252,30 @@ describe('hive request handler locators', () => {
     );
   });
 
+  it.each([
+    { data: { request: transferRequest } },
+    { requestsData: { request: transferRequest } },
+  ])('admits a new request when the stored Hive queue has an incompatible shape', async (stored) => {
+    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = stored;
+    expect(await HiveRequestsHandler.getStoredRequests()).toEqual([]);
+    const handler = await HiveRequestsHandler.getFromLocalStorage();
+
+    await handler.sendRequest(sender, {
+      request: transferRequest,
+      request_id: transferRequest.request_id,
+      domain: 'iframe.example',
+      documentIdentity,
+      lifecycleId: 'current-lifecycle',
+    });
+
+    const result = storage[LocalStorageKeyEnum.__REQUEST_HANDLER];
+    expect(result).not.toHaveProperty('data');
+    expect(result.requestsData).toEqual([
+      expect.objectContaining({ request: transferRequest }),
+    ]);
+    expect(initHiveRequestHandlerMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not match a secure request locator without document identity', async () => {
     const handler = new HiveRequestsHandler();
     await handler.initFromLocalStorage(
@@ -424,11 +448,13 @@ describe('hive request handler locators', () => {
     );
   });
 
-  it('excludes legacy requests without document identity from loaded requests', async () => {
+  it('retains valid entries alongside malformed and legacy entries', async () => {
     storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
       hiveEngineConfig: {},
       defaultRpcConfig: {},
       requestsData: [
+        null,
+        'invalid entry',
         {
           request_id: 20,
           tab: 7,

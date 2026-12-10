@@ -21,7 +21,7 @@ const walletPassword = 'local browser fixture only';
 const username = 'recoveryfixture';
 const pendingKey = '__REQUEST_HANDLER';
 const selectedCase = process.env.KEYCHAIN_TEST_CASE;
-assert(!selectedCase || ['mixed', 'idle'].includes(selectedCase), 'Select mixed or idle, or leave KEYCHAIN_TEST_CASE unset');
+assert(!selectedCase || ['mixed', 'idle', 'stale-dialog', 'invalid-queue'].includes(selectedCase), 'Unknown KEYCHAIN_TEST_CASE');
 
 const until = async (description, check, timeout = 12_000) => {
   const deadline = Date.now() + timeout;
@@ -235,8 +235,10 @@ try {
     }
   }
 
-  const pending = () => cdp.evaluate(probe, async (key) =>
-    (await chrome.storage.local.get(key))[key]?.requestsData ?? [], pendingKey);
+  const pending = () => cdp.evaluate(probe, async (key) => {
+    const entries = (await chrome.storage.local.get(key))[key]?.requestsData;
+    return Array.isArray(entries) ? entries : [];
+  }, pendingKey);
   const submit = async (label, stage = 'confirm') => {
     await cdp.evaluate(dapp, (name, label) => {
       window.approvalResults ??= {};
@@ -308,6 +310,52 @@ try {
       !(await pending()).some((request) => request.request.message === label));
     assert.deepEqual((await results(label)).map((response) => response.success), [true]);
   };
+
+  if (!selectedCase || selectedCase === 'invalid-queue') {
+    for (const [label, stored] of [
+      ['legacy-hive-queue', { data: { request_id: 1 } }],
+      ['malformed-hive-queue', { requestsData: {} }],
+    ]) {
+      const active = await worker();
+      if (active) await stop();
+      await cdp.evaluate(probe, (key, value) => chrome.storage.local.set({ [key]: value }), pendingKey, stored);
+      const request = await submit(label);
+      await until('a confirmation dialog for the new Hive request', findDialog);
+      await approve(request);
+      await expectSignedOnce(label);
+      await until('the approval dialog to close', async () => !(await findDialog()));
+    }
+    console.log('PASS Hive login replaces legacy or malformed request queues after a worker restart');
+  }
+
+  if (!selectedCase || selectedCase === 'stale-dialog') {
+    const dappUrl = await cdp.evaluate(dapp, () => location.href);
+    const dappWindowId = await cdp.evaluate(probe, async (url) => {
+      const tabs = await chrome.tabs.query({});
+      return tabs.find((tab) => tab.url === url)?.windowId;
+    }, dappUrl);
+    assert(dappWindowId);
+    for (const restartWorker of [false, true]) {
+      const label = restartWorker ? 'stale-window-after-restart' : 'stale-window';
+      await cdp.evaluate(probe, (id) => chrome.storage.local.set({ DIALOG_WINDOW_ID: id }), dappWindowId);
+      if (restartWorker) await stop();
+      const request = await submit(label);
+      const dialog = await until('a new approval dialog', findDialog);
+      const dialogSession = await attach(dialog.targetId);
+      await until('the signing request to render in the approval dialog', () =>
+        cdp.evaluate(dialogSession, (challenge) => document.body?.textContent.includes(challenge), label));
+      await cdp.send('Target.detachFromTarget', { sessionId: dialogSession });
+      await until('the replacement dialog id', () => cdp.evaluate(probe, async (id) => {
+        const { DIALOG_WINDOW_ID } = await chrome.storage.local.get('DIALOG_WINDOW_ID');
+        return Number.isInteger(DIALOG_WINDOW_ID) && DIALOG_WINDOW_ID !== id;
+      }, dappWindowId));
+      await approve(request);
+      await expectSignedOnce(label);
+      await until('the approval dialog to close', async () => !(await findDialog()));
+      assert.equal(await cdp.evaluate(dapp, () => location.href), dappUrl);
+    }
+    console.log('PASS a stale dialog id leaves the unrelated window open and login completes before and after worker restart');
+  }
 
   if (!selectedCase || selectedCase === 'idle') {
     const idle = await submit('normal-worker-idle');

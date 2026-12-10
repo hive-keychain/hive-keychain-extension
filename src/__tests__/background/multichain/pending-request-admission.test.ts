@@ -140,6 +140,15 @@ describe('PendingRequestAdmission', () => {
     });
   });
 
+  it('admits Hive requests when a persisted EVM queue is malformed', async () => {
+    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = { requestsData: {} };
+
+    await expect(admit(getCandidate())).resolves.toEqual({
+      accepted: true,
+      arrivalOrder: 1,
+    });
+  });
+
   it('enforces the per-origin-and-method limit across concurrent admissions', async () => {
     for (let requestId = 1; requestId <= 5; requestId += 1) {
       await admit(getCandidate({ requestId }));
