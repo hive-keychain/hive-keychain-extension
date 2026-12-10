@@ -30,6 +30,15 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
   syncSharedDialogWindow: jest.fn(),
 }));
 
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: {
+    isCurrent: jest.fn(() => true),
+    resumeForAdmission: jest.fn(async () => true),
+    ready: jest.fn(async () => {}),
+    getApprovalSessionId: jest.fn(),
+  },
+}));
+
 jest.mock('@popup/hive/utils/account.utils', () => ({
   __esModule: true,
   default: {
@@ -82,6 +91,7 @@ describe('hive request handler locators', () => {
     memo: 'stored-memo',
     domain: 'spoofed.example',
   };
+  const documentIdentity = 'isolated-document';
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -212,6 +222,7 @@ describe('hive request handler locators', () => {
       request: transferRequest,
       request_id: transferRequest.request_id,
       domain: 'spoofed.example',
+      documentIdentity,
     } as any);
 
     expect(handler.requestsData[0]).toEqual(
@@ -220,6 +231,7 @@ describe('hive request handler locators', () => {
         source: {
           tab: 7,
           frameId: 0,
+          documentIdentity,
           origin: 'https://iframe.example',
         },
         tab: 7,
@@ -234,9 +246,42 @@ describe('hive request handler locators', () => {
       {
         tab: 7,
         frameId: 0,
+        documentIdentity,
         origin: 'https://iframe.example',
       },
     );
+  });
+
+  it('does not match a secure request locator without document identity', async () => {
+    const handler = new HiveRequestsHandler();
+    await handler.initFromLocalStorage(
+      [
+        {
+          request_id: 19,
+          tab: 7,
+          domain: 'secure.example',
+          confirmed: false,
+          isWaitingForConfirmation: false,
+          source: {
+            tab: 7,
+            frameId: 0,
+            documentIdentity,
+            origin: 'https://secure.example',
+          },
+        },
+      ],
+      [],
+      {} as any,
+      {},
+    );
+
+    expect(
+      handler.getRequestDataByLocator({
+        requestId: 19,
+        tab: 7,
+        origin: 'https://secure.example',
+      }),
+    ).toBeUndefined();
   });
 
   it('rejects a second pending request with the same locator', async () => {
@@ -246,6 +291,7 @@ describe('hive request handler locators', () => {
       request: transferRequest,
       request_id: transferRequest.request_id,
       domain: 'spoofed.example',
+      documentIdentity,
     } as any;
 
     await handler.sendRequest(sender, message);
@@ -257,6 +303,7 @@ describe('hive request handler locators', () => {
       7,
       {
         command: DialogCommand.ANSWER_REQUEST,
+        documentIdentity,
         msg: {
           success: false,
           error: 'request_pending',
@@ -280,23 +327,13 @@ describe('hive request handler locators', () => {
         request: transferRequest,
         request_id: transferRequest.request_id,
         domain: 'spoofed.example',
+        documentIdentity,
       } as any,
     );
 
     expect(initHiveRequestHandlerMock).not.toHaveBeenCalled();
     expect(handler.requestsData).toEqual([]);
-    expect(tabsSendMessageMock).toHaveBeenCalledWith(
-      7,
-      {
-        command: DialogCommand.ANSWER_REQUEST,
-        msg: expect.objectContaining({
-          success: false,
-          error: 'invalid_sender',
-          request_id: 11,
-        }),
-      },
-      undefined,
-    );
+    expect(tabsSendMessageMock).not.toHaveBeenCalled();
   });
 
   it('allows the same request id from different documents', async () => {
@@ -306,15 +343,16 @@ describe('hive request handler locators', () => {
       request: transferRequest,
       request_id: transferRequest.request_id,
       domain: 'spoofed.example',
+      documentIdentity,
     } as any;
 
     await handler.sendRequest(
       { ...sender, frameId: 2, documentId: 'document-a' },
-      message,
+      { ...message, documentIdentity: 'isolated-document-a' },
     );
     await handler.sendRequest(
       { ...sender, frameId: 2, documentId: 'document-b' },
-      message,
+      { ...message, documentIdentity: 'isolated-document-b' },
     );
 
     expect(handler.requestsData).toHaveLength(2);
@@ -334,6 +372,7 @@ describe('hive request handler locators', () => {
       request: transferRequest,
       request_id: transferRequest.request_id,
       domain: 'spoofed.example',
+      documentIdentity,
     } as any);
 
     expect(handler.requestsData).toEqual([]);
@@ -342,6 +381,7 @@ describe('hive request handler locators', () => {
       7,
       {
         command: DialogCommand.ANSWER_REQUEST,
+        documentIdentity,
         msg: expect.objectContaining({
           error: 'request_limit',
           message: 'Request limit exceeded.',
@@ -364,6 +404,7 @@ describe('hive request handler locators', () => {
       request: cyclicRequest,
       request_id: cyclicRequest.request_id,
       domain: 'spoofed.example',
+      documentIdentity,
     } as any);
 
     expect(handler.requestsData).toEqual([]);
@@ -372,6 +413,7 @@ describe('hive request handler locators', () => {
       7,
       {
         command: DialogCommand.ANSWER_REQUEST,
+        documentIdentity,
         msg: expect.objectContaining({
           error: 'incomplete',
           message: 'Invalid request.',
@@ -380,6 +422,44 @@ describe('hive request handler locators', () => {
       },
       { frameId: 0 },
     );
+  });
+
+  it('excludes legacy requests without document identity from loaded requests', async () => {
+    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
+      hiveEngineConfig: {},
+      defaultRpcConfig: {},
+      requestsData: [
+        {
+          request_id: 20,
+          tab: 7,
+          domain: 'legacy.example',
+          confirmed: false,
+          isWaitingForConfirmation: false,
+          request: { request_id: 20, type: KeychainRequestTypes.transfer },
+        },
+        {
+          request_id: 21,
+          tab: 7,
+          domain: 'secure.example',
+          confirmed: false,
+          isWaitingForConfirmation: false,
+          request: { request_id: 21, type: KeychainRequestTypes.transfer },
+          source: {
+            tab: 7,
+            frameId: 0,
+            documentIdentity,
+            origin: 'https://secure.example',
+          },
+        },
+      ],
+    };
+
+    const handler = await HiveRequestsHandler.getFromLocalStorage();
+
+    expect(handler.requestsData.map((request) => request.request_id)).toEqual([
+      21,
+    ]);
+    expect(mockSaveValueInLocalStorage).not.toHaveBeenCalled();
   });
 
   it('does not resurrect a request removed by another handler instance', async () => {
@@ -427,50 +507,4 @@ describe('hive request handler locators', () => {
     expect(staleHandler.requestsData).toEqual([]);
   });
 
-  it('removes legacy top-frame and old document requests on navigation', async () => {
-    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
-      requestsData: [
-        {
-          request_id: 1,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-        },
-        {
-          request_id: 2,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-          source: {
-            tab: 7,
-            frameId: 0,
-            documentId: 'old-document',
-            origin: 'https://iframe.example',
-          },
-        },
-        {
-          request_id: 3,
-          tab: 7,
-          confirmed: false,
-          isWaitingForConfirmation: false,
-          source: {
-            tab: 7,
-            frameId: 0,
-            documentId: 'new-document',
-            origin: 'https://iframe.example',
-          },
-        },
-      ],
-    };
-    const handler = new HiveRequestsHandler();
-
-    await expect(
-      handler.removeRequestsForNavigation(7, 0, 'new-document'),
-    ).resolves.toBe(2);
-    expect(
-      storage[LocalStorageKeyEnum.__REQUEST_HANDLER].requestsData.map(
-        (data: any) => data.request_id,
-      ),
-    ).toEqual([3]);
-  });
 });

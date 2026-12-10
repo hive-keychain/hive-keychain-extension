@@ -19,7 +19,7 @@ export interface PortfolioBalance {
   balance: number;
   usdValue: number;
   priceUsd?: number | null;
-  /** HIVE/HBD that can be swapped: liquid plus open orders, without savings. */
+  /** Liquid HIVE/HBD available to swap, excluding savings and open orders. */
   spendableBalance?: number;
   breakdown?: PortfolioHiveEngineBalanceBreakdown;
 }

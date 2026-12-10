@@ -13,6 +13,7 @@ interface Props {
   descriptionKey?: string;
   showDismiss: boolean;
   showNext: boolean;
+  blockPage: boolean;
   blockTargetClick: boolean;
   onDismiss: () => void;
   onNext: () => void;
@@ -31,6 +32,7 @@ const GuidedTourOverlay = ({
   descriptionKey,
   showDismiss,
   showNext,
+  blockPage,
   blockTargetClick,
   onDismiss,
   onNext,
@@ -77,28 +79,34 @@ const GuidedTourOverlay = ({
 
   return (
     <div
-      className={`guided-tour-root theme ${portalTheme}`}
+      className={`guided-tour-root theme ${portalTheme}${
+        blockPage ? '' : ' pass-through'
+      }`}
       data-testid="guided-tour-overlay">
-      <div
-        className="guided-tour-pane"
-        data-testid="guided-tour-pane-top"
-        style={toPaneStyle(layout.panes.top)}
-      />
-      <div
-        className="guided-tour-pane"
-        data-testid="guided-tour-pane-left"
-        style={toPaneStyle(layout.panes.left)}
-      />
-      <div
-        className="guided-tour-pane"
-        data-testid="guided-tour-pane-right"
-        style={toPaneStyle(layout.panes.right)}
-      />
-      <div
-        className="guided-tour-pane"
-        data-testid="guided-tour-pane-bottom"
-        style={toPaneStyle(layout.panes.bottom)}
-      />
+      {blockPage && (
+        <>
+          <div
+            className="guided-tour-pane"
+            data-testid="guided-tour-pane-top"
+            style={toPaneStyle(layout.panes.top)}
+          />
+          <div
+            className="guided-tour-pane"
+            data-testid="guided-tour-pane-left"
+            style={toPaneStyle(layout.panes.left)}
+          />
+          <div
+            className="guided-tour-pane"
+            data-testid="guided-tour-pane-right"
+            style={toPaneStyle(layout.panes.right)}
+          />
+          <div
+            className="guided-tour-pane"
+            data-testid="guided-tour-pane-bottom"
+            style={toPaneStyle(layout.panes.bottom)}
+          />
+        </>
+      )}
       <div
         className={`guided-tour-highlight${
           blockTargetClick ? ' blocking' : ''

@@ -66,6 +66,8 @@ export interface EvmSmartContractInfoErc20 extends EvmSmartContractNonNativeBase
   type: EVMSmartContractType.ERC20;
   decimals: number;
   validated: number;
+  /** Metadata supplied locally for a custom token, without provider verification. */
+  isUserDefinedMetadata?: true;
   isNativeWrapped?: boolean;
   backgroundColor: string;
   lpV2?: EvmLpV2Pair;

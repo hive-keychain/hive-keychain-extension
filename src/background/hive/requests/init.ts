@@ -1,4 +1,5 @@
 import MkModule from '@background/hive/modules/mk.module';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   HiveRequestLocator,
   HiveRequestsHandler,
@@ -64,6 +65,7 @@ export const initHiveRequestHandler = async (
   }
   const { username, type } = request;
   const mk = await MkModule.getMk();
+  if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   Logger.info('Initializing request logic');
   if (
     !items.accounts &&
@@ -74,6 +76,10 @@ export const initHiveRequestHandler = async (
     Logic.initializeWallet(requestHandler, tab, request, requestSource);
   } else if (!items.accounts && !mk && !items.KEYLESS_KEYCHAIN_ENABLED) {
     // Wallet not initialized for adding first account
+    if (
+      source?.lifecycleId && locator &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'register'))
+    ) return;
     Logic.addAccountToEmptyWallet(
       requestHandler,
       tab,
@@ -83,12 +89,17 @@ export const initHiveRequestHandler = async (
     );
   } else if (!mk) {
     // if locked
+    if (
+      source?.lifecycleId && locator &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'unlock'))
+    ) return;
     Logic.unlockWallet(
       requestHandler,
       tab!,
       request,
       domain,
       DialogCommand.UNLOCK,
+      source,
     );
   } else if (items.KEYLESS_KEYCHAIN_ENABLED) {
     Logic.keylessKeychainRequest(
@@ -125,10 +136,11 @@ export const initHiveRequestHandler = async (
     } else {
       requestHandler.accounts = accounts;
     }
+    if (source?.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
 
     let account = accounts.find((e) => e.name === username);
     if (type === KeychainRequestTypes.addAccount) {
-      Logic.addAccountRequest(
+      await Logic.addAccountRequest(
         requestHandler,
         tab,
         request,
@@ -137,7 +149,7 @@ export const initHiveRequestHandler = async (
         requestSource,
       );
     } else if (type === KeychainRequestTypes.transfer) {
-      Logic.transferRequest(
+      await Logic.transferRequest(
         requestHandler,
         tab,
         request as RequestTransfer,
@@ -149,7 +161,7 @@ export const initHiveRequestHandler = async (
       );
     } else if (anonymousRequests.includes(type) && !username) {
       // if no username specified for anonymous requests
-      Logic.anonymousRequests(
+      await Logic.anonymousRequests(
         requestHandler,
         tab!,
         request,
@@ -193,6 +205,10 @@ export const initHiveRequestHandler = async (
             !isWhitelisted(items.no_confirm, req, domain, rpc) ||
             KeysUtils.requireManualConfirmation(key!)
           ) {
+            if (
+              source?.lifecycleId && locator &&
+              !(await requestHandler.transitionApproval(locator, undefined, 'confirm'))
+            ) return;
             Logic.requestWithConfirmation(
               requestHandler,
               tab!,

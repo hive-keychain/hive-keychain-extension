@@ -11,7 +11,7 @@ import { CommunicationUtils } from 'src/utils/communication.utils';
 import { getRequiredWifType } from 'src/utils/requests.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-export const anonymousRequests = (
+export const anonymousRequests = async (
   requestHandler: HiveRequestsHandler,
   tab: number,
   request: KeychainRequest,
@@ -42,6 +42,12 @@ export const anonymousRequests = (
       );
     }, requestHandler);
   } else {
+    if (
+      source?.lifecycleId &&
+      !(await requestHandler.transitionApproval(
+        { ...source, requestId: request.request_id }, undefined, 'confirm',
+      ))
+    ) return;
     const callback = () => {
       CommunicationUtils.runtimeSendMessage({
         command: DialogCommand.SEND_DIALOG_CONFIRM,

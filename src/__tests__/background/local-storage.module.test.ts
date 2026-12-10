@@ -8,6 +8,7 @@ import mocksImplementation from 'src/__tests__/utils-for-testing/implementations
 import { CustomDataFromLocalStorage } from 'src/__tests__/utils-for-testing/interfaces/mocks.interface';
 import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
+import Logger from 'src/utils/logger.utils';
 
 describe('local-storage.module tests:\n', () => {
   afterEach(() => {
@@ -196,6 +197,39 @@ describe('local-storage.module tests:\n', () => {
       LocalStorageKeyEnum.LOCAL_STORAGE_VERSION,
       expect.anything(),
     );
+  });
+
+  it('migrates a legacy object permission through the later versions', async () => {
+    const values = new Map<string, unknown>([
+      [
+        LocalStorageKeyEnum.NO_CONFIRM,
+        { alice: { '127.0.0.1': { signBuffer: true } } },
+      ],
+    ]);
+    jest.spyOn(MkModule, 'getMk').mockResolvedValue(mk.user.one);
+    jest
+      .spyOn(BgdAccountsUtils, 'getAccountsFromLocalStorage')
+      .mockResolvedValue([]);
+    jest.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    LocalStorageUtils.getValueFromLocalStorage = jest
+      .fn()
+      .mockImplementation(async (key: LocalStorageKeyEnum) => values.get(key));
+    jest
+      .spyOn(LocalStorageUtils, 'saveValueInLocalStorage')
+      .mockImplementation(async (key: string, value: unknown) => {
+        values.set(key, value);
+      });
+    const migrateSpy = jest
+      .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettings')
+      .mockResolvedValue(undefined);
+
+    await LocalStorageModule.checkAndUpdateLocalStorage();
+
+    expect(migrateSpy).toHaveBeenCalledWith(mk.user.one);
+    expect(values.get(LocalStorageKeyEnum.LOCAL_STORAGE_VERSION)).toBe(7);
+    expect(values.get(LocalStorageKeyEnum.NO_CONFIRM)).toEqual({
+      alice: { '127.0.0.1': { signBuffer: true } },
+    });
   });
 
   it('does not migrate when already at version 7 and mk is missing', async () => {

@@ -365,7 +365,7 @@ describe('EvmAccountsComponent', () => {
 
   it('resets Keychain when confirming deletion of the last account', async () => {
     const user = userEvent.setup();
-    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(true);
     jest
       .spyOn(LocalStorageUtils, 'clearLocalStorage')
       .mockResolvedValue(undefined);

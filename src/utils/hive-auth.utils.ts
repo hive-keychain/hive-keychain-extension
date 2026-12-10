@@ -2,7 +2,7 @@ import {
   HiveRequestLocator,
   HiveRequestsHandler,
 } from '@background/hive/requests/hive-request-handler';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
   createMessage,
   feedbackI18n,
@@ -123,6 +123,7 @@ const buildPreCorrelationKey = (data: {
     data.source?.tab ?? data.tab ?? 'tab',
     data.source?.frameId ?? 0,
     data.source?.documentId ?? 'legacy',
+    data.source?.documentIdentity ?? 'legacy-context',
     data.source?.origin ?? 'origin',
     data.request_id ?? 'request',
     data.request?.type ?? 'type',
@@ -648,11 +649,7 @@ const handleSignBufferRequest = async (
 
   await Promise.all([
     chrome.runtime.sendMessage(message),
-    CommunicationUtils.tabsSendMessage(
-      tab,
-      message,
-      getPendingRequestMessageOptions(source),
-    ),
+    DocumentResponseUtils.send(source, message),
   ]);
 };
 
@@ -772,11 +769,7 @@ const handleAuthAck = async (
 
     await Promise.all([
       chrome.runtime.sendMessage(message),
-      CommunicationUtils.tabsSendMessage(
-        tab,
-        message,
-        getPendingRequestMessageOptions(source),
-      ),
+      DocumentResponseUtils.send(source, message),
     ]);
 
     throw new AuthAckError(
@@ -1421,11 +1414,7 @@ const sendResponseToDapp = async (
     'challenge' in response && response.challenge ? response.pubkey : null,
   );
 
-  await CommunicationUtils.tabsSendMessage(
-    tab,
-    message,
-    getPendingRequestMessageOptions(source),
-  );
+  await DocumentResponseUtils.send(source, message);
 };
 
 /**

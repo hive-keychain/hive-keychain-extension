@@ -111,6 +111,30 @@ describe('Unlock dialog', () => {
     expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
   });
 
+  it.each([DialogCommand.UNLOCK, DialogCommand.UNLOCK_EVM])(
+    'submits the password from the %s confirmation form',
+    (command) => {
+      const data = getUnlockData(command);
+      render(<Unlock data={data as any} />);
+
+      fireEvent.change(screen.getByPlaceholderText('Password'), {
+        target: { value: 'dialog-mk' },
+      });
+      fireEvent.click(screen.getByText('Unlock'));
+
+      expect(CommunicationUtils.runtimeSendMessage).toHaveBeenCalledWith({
+        command: BackgroundCommand.UNLOCK_FROM_DIALOG,
+        value: {
+          data,
+          tab: 7,
+          mk: 'dialog-mk',
+          domain: 'example.com',
+          request_id: 42,
+        },
+      });
+    },
+  );
+
   it('ignores vault notifications while its own unlock is pending', async () => {
     render(<Unlock data={getUnlockData(DialogCommand.UNLOCK) as any} />);
 

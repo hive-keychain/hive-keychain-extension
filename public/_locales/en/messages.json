@@ -4717,6 +4717,13 @@
   "portfolio_status": { "message": "Status" },
   "portfolio_date": { "message": "Date" },
   "portfolio_assets": { "message": "Assets" },
+  "portfolio_by_account": { "message": "By account" },
+  "portfolio_hive_accounts": { "message": "All Hive accounts" },
+  "portfolio_evm_accounts": { "message": "All EVM accounts" },
+  "portfolio_remove_account_filter": {
+    "message": "Remove $1 from the account filter",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": { "message": "Filter by name or symbol" },
   "portfolio_symbol_filter": { "message": "Filter by symbol" },
   "portfolio_to_asset_filter_hint": {
@@ -4732,7 +4739,7 @@
     "message": "No assets match your filters."
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "This wallet doesn't have any token."
+    "message": "No swappable balance in this wallet."
   },
   "portfolio_swap_switch_tokens": {
     "message": "Switch tokens",
@@ -5006,6 +5013,10 @@
   "popup_html_logout": {
     "message": "Logout",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "This field is required",
@@ -5502,6 +5513,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Import from a private key",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Unable to open EVM wallet setup because no EVM chain is available.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Enter the private key of the EVM account you want to import.",

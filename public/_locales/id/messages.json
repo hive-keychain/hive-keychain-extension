@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Aset"
   },
+  "portfolio_by_account": {
+    "message": "Per akun"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Semua akun Hive"
+  },
+  "portfolio_evm_accounts": { "message": "Semua akun EVM" },
+  "portfolio_remove_account_filter": {
+    "message": "Hapus $1 dari filter akun",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Filter nama atau simbol"
   },
@@ -4826,6 +4837,10 @@
   "popup_html_logout": {
     "message": "Keluar",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "Kolom ini wajib diisi",
@@ -5282,6 +5297,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Impor dari kunci pribadi",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Tidak dapat membuka pengaturan karena tidak ada chain EVM yang tersedia.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Masukkan kunci pribadi akun EVM yang ingin Anda impor.",
@@ -8293,7 +8312,7 @@
     "description": "Tombol di antara panel dari dan ke pada swap portofolio"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Dompet ini tidak memiliki token."
+    "message": "Dompet ini tidak memiliki saldo yang bisa ditukar."
   },
   "portfolio_refresh": {
     "message": "Segarkan data portfolio"

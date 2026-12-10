@@ -18,12 +18,21 @@ export const requestAddCustomEvmChain = async (
       origin: dappInfo.origin,
       frameId: dappInfo.requestSource?.frameId,
       documentId: dappInfo.requestSource?.documentId,
+      documentIdentity: dappInfo.requestSource?.documentIdentity,
+      lifecycleId: dappInfo.requestSource?.lifecycleId,
     },
     DialogCommand.REQUEST_ADD_CUSTOM_EVM_CHAIN,
     {
       requestedChainId,
     },
   );
+  const source = dappInfo.requestSource;
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(
+      { ...source, requestId: request.request_id }, undefined, 'add-chain',
+    ))
+  ) return;
 
   /* istanbul ignore next */
   createOrUpdateDialog(async () => {

@@ -1082,6 +1082,66 @@ describe('PortfolioFlowUtils', () => {
     ).toBe(firstUsdcAsset.assetId);
   });
 
+  it('resolves Hive rows to swap catalog assets by ecosystem and symbol', () => {
+    const swapHiveAsset = createTestCanonicalAsset({
+      assetId: 'swap:hive',
+      ecosystem: 'hive',
+      symbol: 'HIVE',
+      name: 'Hive',
+    });
+
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(
+        {
+          key: 'hive:HIVE',
+          symbol: 'HIVE',
+          network: 'Hive',
+          balance: '5',
+          isHive: true,
+        },
+        [swapHiveAsset],
+      ),
+    ).toBe('swap:hive');
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(
+        {
+          key: 'hive:DEC',
+          symbol: 'DEC',
+          network: 'Hive',
+          balance: '1',
+          isHive: true,
+        },
+        [hiveEngineAsset],
+      ),
+    ).toBe('he-dec');
+  });
+
+  it('does not cross ecosystems when swap sources share a symbol', () => {
+    const hiveRow = {
+      key: 'hive:DEC',
+      symbol: 'dec',
+      network: 'Hive',
+      balance: '1',
+    };
+    const evmRow = { ...hiveRow, key: '0x1:DEC:native', network: 'Ethereum' };
+    const evmDec = { ...ethAsset, symbol: 'DEC', assetId: 'evm:native:1' };
+    const assets = [
+      evmDec,
+      hiveEngineAsset,
+      { ...hiveEngineAsset, assetId: 'duplicate' },
+    ];
+
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(hiveRow, assets),
+    ).toBe(hiveEngineAsset.assetId);
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(evmRow, [hiveEngineAsset]),
+    ).toBeUndefined();
+    expect(
+      PortfolioFlowUtils.resolvePortfolioRowToSwapFromAssetId(hiveRow, [evmDec]),
+    ).toBeUndefined();
+  });
+
   it('resolves a selected row key to a canonical asset id for quotes', () => {
     const rows = [
       {
@@ -2028,6 +2088,48 @@ describe('PortfolioFlowUtils', () => {
         toAsset: btcAsset,
       }),
     ).toBeUndefined();
+  });
+
+  it('previews the last-used swap pair only for the account that holds the source asset', () => {
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveEngineAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        ethAsset,
+        ChainType.HIVE,
+      ),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        ethAsset,
+        ChainType.EVM,
+      ),
+    ).toBe(true);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+        hiveAsset,
+        ChainType.EVM,
+      ),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(ethAsset, undefined),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(undefined, undefined),
+    ).toBe(false);
+    expect(
+      PortfolioFlowUtils.lastUsedSwapMatchesAccountType(ethAsset, ChainType.NONE),
+    ).toBe(false);
   });
 
   it('maps buy/sell destination assets to hive or evm account kinds', () => {

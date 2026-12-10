@@ -38,6 +38,22 @@ jest.mock('@background/multichain/dialog-coordinator', () => ({
   syncSharedDialogWindow: jest.fn(),
 }));
 
+jest.mock('@background/multichain/pending-request-lifecycle', () => ({
+  PendingRequestLifecycle: {
+    isCurrent: jest.fn(() => true),
+    resumeForAdmission: jest.fn(async () => true),
+    ready: jest.fn(async () => {}),
+    getApprovalSessionId: jest.fn(),
+  },
+}));
+
+jest.mock('src/utils/vault.utils', () => ({
+  __esModule: true,
+  default: {
+    getValueFromVault: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
 jest.mock('src/utils/localStorage.utils', () => {
   mockGetValueFromLocalStorage = jest.fn();
   mockSaveValueInLocalStorage = jest.fn();
@@ -70,6 +86,7 @@ describe('evm-request-handler tests:\n', () => {
     protocol: 'https:',
     logo: '',
   };
+  const documentIdentity = 'isolated-document';
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -102,6 +119,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity,
       },
     );
 
@@ -122,6 +140,34 @@ describe('evm-request-handler tests:\n', () => {
     );
   });
 
+  it('does not match a secure request locator without document identity', async () => {
+    const handler = new EvmRequestHandler();
+    await handler.initFromLocalStorage([
+      {
+        request_id: 19,
+        tab: 7,
+        dappInfo: {
+          ...dappInfo,
+          origin: 'https://secure.example',
+          requestSource: {
+            tab: 7,
+            frameId: 0,
+            documentIdentity,
+            origin: 'https://secure.example',
+          },
+        },
+      },
+    ]);
+
+    expect(
+      handler.getRequestDataByLocator({
+        requestId: 19,
+        tab: 7,
+        origin: 'https://secure.example',
+      }),
+    ).toBeUndefined();
+  });
+
   it('returns MetaMask-compatible request-pending error for an exact duplicate', async () => {
     const handler = new EvmRequestHandler();
     const request = {
@@ -134,6 +180,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     };
 
     await handler.sendRequest(sender, message);
@@ -145,6 +192,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 12,
           error: { code: -32002, message: 'Request already pending.' },
@@ -171,6 +219,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     });
 
     expect(isRequestedAccountAuthorizedForOriginMock).toHaveBeenCalledWith(
@@ -181,6 +230,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 12,
           error: {
@@ -222,12 +272,14 @@ describe('evm-request-handler tests:\n', () => {
         request: firstRequest,
         request_id: firstRequest.request_id,
         dappInfo,
+        documentIdentity,
       }),
       secondHandler.sendRequest(sender, {
         command: BackgroundCommand.SEND_EVM_REQUEST,
         request: secondRequest,
         request_id: secondRequest.request_id,
         dappInfo,
+        documentIdentity,
       }),
     ]);
 
@@ -318,6 +370,51 @@ describe('evm-request-handler tests:\n', () => {
         },
       ],
     });
+  });
+
+  it('settles only the applying approval for the exact request locator', async () => {
+    const source = {
+      tab: 7,
+      frameId: 2,
+      documentId: 'document',
+      documentIdentity,
+      lifecycleId: 'lifecycle',
+      origin: 'https://iframe.example',
+    };
+    const locator = { ...source, requestId: 13 };
+    const applying = {
+      request_id: 13,
+      tab: 7,
+      dappInfo: { origin: source.origin, requestSource: source },
+      approvalStage: 'applying',
+    };
+    const otherRequests = [
+      { ...applying, request_id: 14, approvalStage: 'confirm' },
+      { ...applying, request_id: 15, approvalStage: 'executing' },
+      {
+        ...applying,
+        dappInfo: {
+          ...applying.dappInfo,
+          requestSource: { ...source, lifecycleId: 'other-lifecycle' },
+        },
+      },
+    ];
+    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
+      requestsData: [applying, ...otherRequests],
+    };
+
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, frameId: 0,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, requestId: 14,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval({
+      ...locator, requestId: 15,
+    })).resolves.toBeUndefined();
+    await expect(EvmRequestHandler.removeApplyingDialogApproval(locator)).resolves.toEqual(applying);
+    await expect(EvmRequestHandler.removeApplyingDialogApproval(locator)).resolves.toBeUndefined();
+    expect(await EvmRequestHandler.getStoredRequests()).toEqual(otherRequests);
   });
 
   it('removes pending account requests only for the revoked origin', async () => {
@@ -428,6 +525,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity: 'isolated-document-a',
       },
     );
     await handler.sendRequest(
@@ -437,6 +535,7 @@ describe('evm-request-handler tests:\n', () => {
         request,
         request_id: request.request_id,
         dappInfo,
+        documentIdentity: 'isolated-document-b',
       },
     );
 
@@ -464,6 +563,7 @@ describe('evm-request-handler tests:\n', () => {
       request,
       request_id: request.request_id,
       dappInfo,
+      documentIdentity,
     });
 
     expect(handler.requestsData).toEqual([]);
@@ -472,6 +572,7 @@ describe('evm-request-handler tests:\n', () => {
       7,
       {
         command: BackgroundCommand.SEND_EVM_ERROR,
+        documentIdentity,
         value: {
           requestId: 17,
           error: { code: -32005, message: 'Request limit exceeded.' },
@@ -481,136 +582,38 @@ describe('evm-request-handler tests:\n', () => {
     );
   });
 
-  it('removes only requests from the previous frame document', async () => {
+  it('excludes legacy requests without document identity from loaded requests', async () => {
     storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
       requestsData: [
         {
-          request_id: 1,
+          request_id: 20,
           tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 2,
-              documentId: 'old-document',
-              origin: 'https://iframe.example',
-            },
-          },
+          request: { request_id: 20, method: EvmRequestMethod.GET_CHAIN },
+          dappInfo: { origin: 'https://legacy.example' },
         },
-        {
-          request_id: 2,
-          tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 2,
-              documentId: 'new-document',
-              origin: 'https://iframe.example',
-            },
-          },
-        },
-        {
-          request_id: 3,
-          tab: 7,
-          dappInfo: {
-            origin: 'https://iframe.example',
-            requestSource: {
-              tab: 7,
-              frameId: 3,
-              documentId: 'other-frame',
-              origin: 'https://iframe.example',
-            },
-          },
-        },
-      ],
-    };
-    const handler = new EvmRequestHandler();
-
-    await expect(
-      handler.removeRequestsForNavigation(7, 2, 'new-document'),
-    ).resolves.toBe(1);
-    expect(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER].requestsData.map(
-        (data: any) => data.request_id,
-      ),
-    ).toEqual([2, 3]);
-  });
-
-  it('removes legacy non-interactive requests during rehydration', async () => {
-    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = {
-      requestsData: [
         {
           request_id: 21,
           tab: 7,
-          request: {
-            request_id: 21,
-            method: EvmRequestMethod.CALL,
-            params: [],
+          request: { request_id: 21, method: EvmRequestMethod.GET_CHAIN },
+          dappInfo: {
+            origin: 'https://secure.example',
+            requestSource: {
+              tab: 7,
+              frameId: 0,
+              documentIdentity,
+              origin: 'https://secure.example',
+            },
           },
-          dappInfo: { origin: 'https://legacy.example' },
-        },
-        {
-          request_id: 22,
-          tab: 7,
-          request: {
-            request_id: 22,
-            method: EvmRequestMethod.PERSONAL_SIGN,
-            params: [],
-          },
-          dappInfo: { origin: 'https://legacy.example' },
         },
       ],
     };
-    const handler = new EvmRequestHandler();
-    await handler.initFromLocalStorage(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER]!.requestsData,
-    );
 
-    await handler.rehydrateNonInteractiveRequests();
+    const handler = await EvmRequestHandler.getFromLocalStorage();
 
-    expect(
-      storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER]!.requestsData.map(
-        (requestData: any) => requestData.request_id,
-      ),
-    ).toEqual([22]);
-    expect(initEvmRequestHandlerMock).not.toHaveBeenCalled();
+    expect(handler.requestsData.map((request) => request.request_id)).toEqual([
+      21,
+    ]);
+    expect(mockSaveValueInLocalStorage).not.toHaveBeenCalled();
   });
 
-  it('reprocesses document-scoped non-interactive requests during rehydration', async () => {
-    const source = {
-      tab: 7,
-      frameId: 2,
-      documentId: 'document-a',
-      origin: 'https://iframe.example',
-    };
-    const request = {
-      request_id: 23,
-      method: EvmRequestMethod.CALL,
-      params: [],
-    };
-    const requestData = {
-      request_id: request.request_id,
-      tab: source.tab,
-      request,
-      dappInfo: {
-        origin: source.origin,
-        domain: 'iframe.example',
-        protocol: 'https:',
-        logo: '',
-        requestSource: source,
-      },
-    };
-    const handler = new EvmRequestHandler();
-    await handler.initFromLocalStorage([requestData]);
-
-    await handler.rehydrateNonInteractiveRequests();
-
-    expect(initEvmRequestHandlerMock).toHaveBeenCalledWith(
-      request,
-      source.tab,
-      requestData.dappInfo,
-      handler,
-    );
-  });
 });

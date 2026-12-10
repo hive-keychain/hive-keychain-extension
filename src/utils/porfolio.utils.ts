@@ -173,28 +173,24 @@ const getPortfolio = async (
       hive: 0,
       hbd: 0,
     };
+    const liquidHive = Asset.fromString(balance.toString()).amount;
+    const liquidHbd = Asset.fromString(hbd_balance.toString()).amount;
     const hiveSavings = Asset.fromString(savings_balance.toString()).amount;
     const hbdSavings = Asset.fromString(savings_hbd_balance.toString()).amount;
-    const totalHIVE =
-      Asset.fromString(balance.toString()).amount +
-      hiveSavings +
-      lockedInOrders.hive;
-    const totalHBD =
-      Asset.fromString(hbd_balance.toString()).amount +
-      hbdSavings +
-      lockedInOrders.hbd;
+    const totalHIVE = liquidHive + hiveSavings + lockedInOrders.hive;
+    const totalHBD = liquidHbd + hbdSavings + lockedInOrders.hbd;
     const totalVESTS = Asset.fromString(vesting_shares.toString()).amount;
     const totalHP = FormatUtils.toHP(totalVESTS.toString(), globals);
     userPortfolio.balances.push({
       symbol: 'HIVE',
       balance: totalHIVE,
-      spendableBalance: totalHIVE - hiveSavings,
+      spendableBalance: liquidHive,
       usdValue: totalHIVE * (prices.hive.usd ?? 1),
     });
     userPortfolio.balances.push({
       symbol: 'HBD',
       balance: totalHBD,
-      spendableBalance: totalHBD - hbdSavings,
+      spendableBalance: liquidHbd,
       usdValue: totalHBD * (prices.hive_dollar.usd ?? 1),
     });
     userPortfolio.balances.push({

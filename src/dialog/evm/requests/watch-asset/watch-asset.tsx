@@ -23,6 +23,10 @@ import { ethers } from 'ethers';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EvmOperation } from 'src/dialog/evm/evm-operation/evm-operation';
 import { CommunicationUtils } from 'src/utils/communication.utils';
+import {
+  claimEvmDialogApproval,
+  reportFailedEvmDialogApproval,
+} from '@dialog/evm/requests/claim-dialog-approval';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
@@ -208,7 +212,16 @@ export const WatchAsset = ({ request, data, afterCancel }: Props) => {
       },
     };
 
-    await EvmTokensUtils.addCustomToken(chain, activeWalletAddress, token);
+    const source = data.dappInfo.requestSource;
+    if (!(await claimEvmDialogApproval(source, request.request_id))) {
+      throw new Error(I18nUtils.getMessage('bgd_auth_canceled'));
+    }
+    try {
+      await EvmTokensUtils.addCustomToken(chain, activeWalletAddress, token);
+    } catch (error) {
+      await reportFailedEvmDialogApproval(source, request.request_id);
+      throw error;
+    }
   };
 
   const acceptRequest = () => {

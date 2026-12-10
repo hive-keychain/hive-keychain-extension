@@ -65,7 +65,7 @@ export const DialogConfirmationPage = ({
 
     if (isConfirmMessage(queuedMessage)) {
       const source = getMessageRequestSource(queuedMessage);
-      return `${queuedMessage.command}-${queuedMessage.tab}-${source?.frameId ?? 0}-${source?.documentId ?? 'legacy'}-${queuedMessage.request.request_id}`;
+      return `${queuedMessage.command}-${queuedMessage.tab}-${source?.frameId ?? 0}-${source?.documentId ?? 'legacy'}-${source?.documentIdentity ?? 'legacy-context'}-${source?.lifecycleId ?? 'legacy-connection'}-${queuedMessage.request.request_id}`;
     }
 
     return `${queuedMessage.command}-${index}`;
@@ -90,6 +90,8 @@ export const DialogConfirmationPage = ({
     return (
       itemSource?.frameId === source.frameId &&
       itemSource?.documentId === source.documentId &&
+      itemSource?.documentIdentity === source.documentIdentity &&
+      itemSource?.lifecycleId === source.lifecycleId &&
       itemSource?.origin === source.origin
     );
   };
@@ -134,7 +136,11 @@ export const DialogConfirmationPage = ({
             : null;
 
         const nextQueue = snapshotQueue
-          ? snapshotQueue
+          ? snapshotQueue.map((item, index) =>
+              (message.restored && previousQueue.find((previous, previousIndex) =>
+                getMessageKey(item, index) === getMessageKey(previous, previousIndex)
+              )) || item,
+            )
           : (() => {
               const next = [...previousQueue];
               const existingIndex = next.findIndex(
@@ -157,6 +163,13 @@ export const DialogConfirmationPage = ({
 
         setSelectedIndex((currentIndex) => {
           if (snapshotQueue) {
+            if (message.restored && previousQueue[currentIndex]) {
+              const previousKey = getMessageKey(previousQueue[currentIndex], currentIndex);
+              const restoredIndex = nextQueue.findIndex(
+                (item, index) => getMessageKey(item, index) === previousKey,
+              );
+              if (restoredIndex >= 0) return restoredIndex;
+            }
             return Math.max((message.queuePosition ?? 1) - 1, 0);
           }
           if (previousQueue.length === 0) {

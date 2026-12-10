@@ -1,6 +1,7 @@
 import {
   PendingRequestChain,
   PendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
@@ -17,6 +18,7 @@ export const MAX_PENDING_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 export type PendingRequestAdmissionReason =
   | 'request_pending'
+  | 'request_cancelled'
   | 'request_limit';
 
 type PendingRequestCandidate = {
@@ -97,7 +99,7 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
         typeof requestData.byteSize === 'number' ? requestData.byteSize : 0,
       arrivalOrder: requestData.arrivalOrder ?? requestData.request_id,
     })),
-  ];
+  ].filter((request) => hasPendingRequestDocumentIdentity(request.source));
 };
 
 const countsTowardPendingPayloadBudget = (
@@ -166,8 +168,10 @@ const hasReachedLimit = (
 const admit = async (
   candidate: PendingRequestCandidate,
   persist: (arrivalOrder: number) => Promise<void>,
+  isCurrent = () => true,
 ): Promise<PendingRequestAdmissionResult> =>
   enqueueAdmission(async () => {
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     const maxBytes = RequestPayloadUtils.getMaxRequestBytes(
       candidate.chain,
       candidate.method,
@@ -180,6 +184,7 @@ const admit = async (
     }
 
     const requests = await getStoredPendingRequests();
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     if (requests.some((request) => isDuplicate(request, candidate))) {
       return { accepted: false, reason: 'request_pending' };
     }
@@ -192,7 +197,8 @@ const admit = async (
 
     const arrivalOrder = getNextArrivalOrder(requests);
     await persist(arrivalOrder);
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     return { accepted: true, arrivalOrder };
   });
 
-export const PendingRequestAdmission = { admit };
+export const PendingRequestAdmission = { admit, enqueue: enqueueAdmission };

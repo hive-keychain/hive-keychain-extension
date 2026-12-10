@@ -9,7 +9,7 @@ import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-export const addAccountRequest = (
+export const addAccountRequest = async (
   requestHandler: HiveRequestsHandler,
   tab: number,
   request: KeychainRequest,
@@ -38,6 +38,12 @@ export const addAccountRequest = (
       );
     }, requestHandler);
   } else {
+    if (
+      source?.lifecycleId &&
+      !(await requestHandler.transitionApproval(
+        { ...source, requestId: request.request_id }, undefined, 'confirm',
+      ))
+    ) return;
     const callback = () => {
       CommunicationUtils.runtimeSendMessage({
         command: DialogCommand.SEND_DIALOG_CONFIRM,

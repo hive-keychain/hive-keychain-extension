@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "資產"
   },
+  "portfolio_by_account": {
+    "message": "依帳戶"
+  },
+  "portfolio_hive_accounts": {
+    "message": "所有 Hive 帳戶"
+  },
+  "portfolio_evm_accounts": { "message": "所有 EVM 帳戶" },
+  "portfolio_remove_account_filter": {
+    "message": "從帳戶篩選中移除 $1",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "依名稱或 symbol 篩選"
   },
@@ -4826,6 +4837,10 @@
   "popup_html_logout": {
     "message": "Logout",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "此字段為必填項",
@@ -5282,6 +5297,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "從私鑰導入",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "沒有可用的 EVM 鏈，無法開啟錢包設定。",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "輸入您要匯入的 EVM 帳戶的私鑰。",
@@ -8293,7 +8312,7 @@
     "description": "投資組合兌換頁中來源與目標面板之間的按鈕"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "此錢包沒有任何 token。"
+    "message": "此錢包沒有可兌換的餘額。"
   },
   "portfolio_refresh": {
     "message": "重新整理 portfolio 資料"

@@ -4556,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Vermögenswerte"
   },
+  "portfolio_by_account": {
+    "message": "Nach Konto"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Alle Hive-Konten"
+  },
+  "portfolio_evm_accounts": { "message": "Alle EVM-Konten" },
+  "portfolio_remove_account_filter": {
+    "message": "$1 aus dem Kontofilter entfernen",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Nach Name oder Symbol filtern"
   },
@@ -4826,6 +4837,10 @@
   "popup_html_logout": {
     "message": "Logout",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "Dieses Feld ist erforderlich",
@@ -5282,6 +5297,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Von einem privaten Schlüssel importieren",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "EVM-Wallet-Setup nicht möglich, weil keine EVM-Chain verfügbar ist.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Geben Sie den privaten Schlüssel des EVM-Kontos ein, das Sie importieren möchten.",
@@ -8293,7 +8312,7 @@
     "description": "Schaltfläche zwischen den Von- und Nach-Bereichen des Portfolio-Swaps"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Diese Wallet hat keinen Token."
+    "message": "Kein tauschbares Guthaben in dieser Wallet."
   },
   "portfolio_refresh": {
     "message": "Portfolio-Daten aktualisieren"

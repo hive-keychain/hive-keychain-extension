@@ -185,6 +185,7 @@ const buildCustomErc20TokenInfo = (
   priceUsd: null,
   possibleSpam: false,
   verifiedContract: true,
+  isUserDefinedMetadata: true,
   isProxy: false,
   proxyTarget: null,
   validated: 0,

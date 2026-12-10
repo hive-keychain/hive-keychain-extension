@@ -4,41 +4,47 @@ import {
   MultisigDialogCommand,
 } from '@reference-data/dialog-message-key.enum';
 
-/* istanbul ignore next */
 export const waitUntilDialogIsReady = async (
   ms: number,
   command: MultisigDialogCommand.READY_MULTISIG | DialogCommand.READY,
   callback: () => void,
-  nb = 0,
-) => {
-  nb++;
-  if (await askIfReady(ms, command)) {
-    callback();
-  } else {
-    waitUntilDialogIsReady(ms, command, callback, nb);
+  shouldWait = () => true,
+  preserveFocus = false,
+  timeoutMs = Infinity,
+): Promise<boolean> => {
+  const deadline = Date.now() + timeoutMs;
+  while (shouldWait() && Date.now() < deadline) {
+    const retryMs = Math.min(ms, deadline - Date.now());
+    if (await askIfReady(retryMs, command, preserveFocus)) {
+      if (!shouldWait()) return false;
+      callback();
+      return true;
+    }
   }
+  return false;
 };
-/* istanbul ignore next */
 const askIfReady = (
   ms: number,
   command: MultisigDialogCommand.READY_MULTISIG | DialogCommand.READY,
+  preserveFocus: boolean,
 ) => {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve(false);
-    }, ms);
+  return new Promise<boolean>((resolve) => {
+    const timeout = setTimeout(() => resolve(false), ms);
 
-    chrome.runtime.sendMessage(
-      {
-        command: command,
-      } as DialogReadyMessage,
-      (resp: any) => {
-        var lastError = chrome.runtime.lastError;
-        if (lastError) {
-          resolve(false);
-          return;
-        } else if (resp) resolve(resp);
-      },
-    );
+    try {
+      chrome.runtime.sendMessage(
+        {
+          command,
+          ...(preserveFocus ? { preserveFocus } : {}),
+        } as DialogReadyMessage,
+        (response: unknown) => {
+          if (chrome.runtime.lastError || !response) return;
+          clearTimeout(timeout);
+          resolve(true);
+        },
+      );
+    } catch {
+      // Keep the retry interval when the runtime is temporarily unavailable.
+    }
   });
 };

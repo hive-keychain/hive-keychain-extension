@@ -58,6 +58,7 @@ import { SVGIcons } from 'src/common-ui/icons.enum';
 import { InputType } from 'src/common-ui/input/input-type.enum';
 import InputComponent from 'src/common-ui/input/input.component';
 import RotatingLogoComponent from 'src/common-ui/rotating-logo/rotating-logo.component';
+import { SlidingBarComponent } from 'src/common-ui/switch-bar/sliding-bar.component';
 import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
 import { ActiveAccount } from 'src/interfaces/active-account.interface';
 import { LocalAccount } from 'src/interfaces/local-account.interface';
@@ -89,6 +90,8 @@ import {
 import { PortfolioEvmApprovalUtils } from 'src/portfolio/portfolio-evm-approval.utils';
 import { PortfolioEvmPermitUtils } from 'src/portfolio/portfolio-evm-permit.utils';
 import { PortfolioEvmBalanceRefreshUtils } from 'src/portfolio/portfolio-evm-balance-refresh.utils';
+import { useEvmAccountsPortfolio } from 'src/portfolio/portfolio-evm-accounts.hook';
+import { PortfolioEvmBalancesUtils } from 'src/portfolio/portfolio-evm-balances.utils';
 import { EvmSwapConfirmationBalanceUtils } from '@popup/evm/utils/evm-swap-confirmation-balance.utils';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
@@ -106,11 +109,14 @@ import {
 } from 'src/portfolio/portfolio-in-app-confirmation.interface';
 import { PortfolioSwapCatalogCacheUtils } from 'src/portfolio/portfolio-swap-catalog-cache.utils';
 import { PortfolioHiveEngineBalanceBreakdown } from 'src/portfolio/portfolio.interface';
+import { useHiveAccountsPortfolio } from 'src/portfolio/portfolio-hive-accounts.hook';
 import { PortfolioAccountAvatar } from 'src/portfolio/ui/portfolio-account-avatar.component';
 import { PortfolioBalancesSection } from 'src/portfolio/ui/portfolio-balances-section.component';
 import { PortfolioComingSoon } from 'src/portfolio/ui/portfolio-coming-soon.component';
 import { PortfolioComplianceReviewBanner } from 'src/portfolio/ui/portfolio-compliance-review-banner.component';
 import { PortfolioConfirmationStepComponent } from 'src/portfolio/ui/portfolio-confirmation-step.component';
+import { PortfolioEvmAccountsSection } from 'src/portfolio/ui/portfolio-evm-accounts-section.component';
+import { PortfolioHiveAccountsSection } from 'src/portfolio/ui/portfolio-hive-accounts-section.component';
 import { PortfolioHistoryPaginationUtils } from 'src/portfolio/portfolio-history-pagination.utils';
 import { PortfolioHistoryCard } from 'src/portfolio/ui/portfolio-history-card.component';
 import { PortfolioHistoryDisplayUtils } from 'src/portfolio/ui/portfolio-history-display.utils';
@@ -129,10 +135,21 @@ import { SwapTokenUtils } from 'src/utils/swap-token.utils';
 import { PortfolioUtils } from 'src/utils/porfolio.utils';
 
 import { ethers } from 'ethers';
+import {
+  PortfolioSwapQuoteRecipient,
+  resolvePortfolioQuoteAction,
+  resolvePortfolioSwapQuoteRecipient,
+} from 'hive-keychain-commons/lib/portfolio/portfolio-rules.utils';
 import ImageUtils from 'hive-keychain-commons/lib/utils/images.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
 
 type PortfolioSection = 'portfolio' | PortfolioMode | 'history';
+type PortfolioView = 'assets' | 'hiveAccounts' | 'evmAccounts';
+const PORTFOLIO_VIEWS: { value: PortfolioView; label: string }[] = [
+  { value: 'assets', label: 'portfolio_by_account' },
+  { value: 'hiveAccounts', label: 'portfolio_hive_accounts' },
+  { value: 'evmAccounts', label: 'portfolio_evm_accounts' },
+];
 const PORTFOLIO_SECTION_HASHES: PortfolioSection[] = [
   'portfolio',
   'swap',
@@ -334,26 +351,6 @@ const resolveEvmPortfolioChain = (
   );
 };
 
-const getEvmTokenUsdValue = (token: NativeAndErc20Token): number | null => {
-  const priceUsd = token.tokenInfo.priceUsd;
-  if (
-    priceUsd === null ||
-    priceUsd === undefined ||
-    !Number.isFinite(priceUsd) ||
-    priceUsd === 0
-  ) {
-    return null;
-  }
-
-  const decimals =
-    token.tokenInfo.type === EVMSmartContractType.ERC20
-      ? Number((token.tokenInfo as EvmSmartContractInfoErc20).decimals)
-      : 18;
-  const balance = Number(ethers.formatUnits(token.balance, decimals));
-
-  return Number.isFinite(balance) ? priceUsd * balance : null;
-};
-
 const mapEvmTokenToPortfolioRow = (
   token: NativeAndErc20Token,
   chainById: Map<string, EvmChain>,
@@ -375,17 +372,14 @@ const mapEvmTokenToPortfolioRow = (
       ? (token.tokenInfo as EvmSmartContractInfoErc20).contractAddress
       : 'native';
   const rowChainId = resolvedChain?.chainId ?? token.tokenInfo.chainId ?? '';
-  const decimals =
-    token.tokenInfo.type === EVMSmartContractType.ERC20
-      ? Number((token.tokenInfo as EvmSmartContractInfoErc20).decimals)
-      : 18;
+  const decimals = PortfolioEvmBalancesUtils.getTokenDecimals(token);
 
   return {
     key: `${rowChainId}:${token.tokenInfo.symbol}:${contractAddress}`,
     symbol: token.tokenInfo.symbol,
     network: resolvedChain?.name ?? '',
     balance: token.formattedBalance,
-    usdValue: getEvmTokenUsdValue(token),
+    usdValue: PortfolioEvmBalancesUtils.getTokenUsdValue(token),
     priceUsd,
     decimals,
     logoUrl: token.tokenInfo.logo ?? null,
@@ -541,6 +535,12 @@ export const Portfolio = ({
   const [section, setSection] = useState<PortfolioSection>(() =>
     getPortfolioSectionFromHash(window.location.hash),
   );
+  const [portfolioView, setPortfolioView] = useState<PortfolioView>('assets');
+  const isHiveAccountsView =
+    section === 'portfolio' && portfolioView === 'hiveAccounts';
+  const isEvmAccountsView =
+    section === 'portfolio' && portfolioView === 'evmAccounts';
+  const isAccountsMatrix = isHiveAccountsView || isEvmAccountsView;
   const [featureFlags, setFeatureFlags] = useState<PortfolioFeatureFlags>(
     DEFAULT_PORTFOLIO_FEATURE_FLAGS,
   );
@@ -605,7 +605,10 @@ export const Portfolio = ({
     PortfolioFiatLocaleUtils.getPreferredFiatCurrencyCode(),
   );
   const hasUserSelectedFiatRef = useRef(false);
-  const [quoteResponse, setQuoteResponse] = useState<PortfolioQuoteResponse>();
+  const [fetchedQuotes, setFetchedQuotes] = useState<{
+    response: PortfolioQuoteResponse;
+    swapRecipient: PortfolioSwapQuoteRecipient;
+  }>();
   const [selectedQuoteId, setSelectedQuoteId] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [statusMessageParams, setStatusMessageParams] = useState<string[]>();
@@ -663,6 +666,7 @@ export const Portfolio = ({
     useState(false);
   const [hasLoadedSwapAvailableAssets, setHasLoadedSwapAvailableAssets] =
     useState(false);
+  const [swapCatalogLoadFailed, setSwapCatalogLoadFailed] = useState(false);
   const pendingKeychainSwapIdRef = useRef<string | null>(null);
   const [pendingInAppConfirmation, setPendingInAppConfirmation] =
     useState<PortfolioInAppConfirmationContext | null>(null);
@@ -698,6 +702,12 @@ export const Portfolio = ({
     return request;
   }, []);
 
+  const hiveAccountsPortfolio = useHiveAccountsPortfolio(
+    hiveAccounts.map(({ name }) => name),
+    isHiveAccountsView,
+    getHiveTokens,
+  );
+
   const getSetupEvmChains = useCallback(() => {
     if (!setupEvmChainsPromiseRef.current) {
       setupEvmChainsPromiseRef.current =
@@ -715,6 +725,28 @@ export const Portfolio = ({
   const [accountOptions, setAccountOptions] = useState<AccountOption[]>(() =>
     buildDefaultPortfolioAccountOptions(hiveAccounts, evmAccounts),
   );
+
+  const evmMatrixAccounts = useMemo(
+    () =>
+      accountOptions.flatMap((option) =>
+        option.type === ChainType.EVM
+          ? [{
+              address: option.value.toLowerCase(),
+              label: option.label,
+              seedName: EvmAccountUtils.getSeedName(option.account),
+            }]
+          : [],
+      ),
+    [accountOptions],
+  );
+  const evmAccountsPortfolio = useEvmAccountsPortfolio(
+    evmMatrixAccounts.map(({ address }) => address),
+    isEvmAccountsView,
+    getSetupEvmChains,
+  );
+  const accountsMatrixPortfolio = isHiveAccountsView
+    ? hiveAccountsPortfolio
+    : evmAccountsPortfolio;
 
   useEffect(() => {
     sectionRef.current = section;
@@ -1198,28 +1230,43 @@ export const Portfolio = ({
     return map;
   }, [assets, rampAvailableAssets, swapAvailableAssets]);
 
+  const swapPreviewAccountType = selectedAccountKey
+    ? selectedAccount?.type
+    : activeAccountType;
+  const lastUsedFromCanonicalAsset = lastUsedSwapAssets?.fromAssetId
+    ? canonicalAssetById.get(lastUsedSwapAssets.fromAssetId)
+    : undefined;
+  const lastUsedSwapSourceAsset = lastUsedSwapAssets?.fromAssetId
+    ? swapSourceAssets.find(
+        (asset) => asset.assetId === lastUsedSwapAssets.fromAssetId,
+      )
+    : undefined;
+  const canPreviewLastUsedSwap =
+    PortfolioFlowUtils.lastUsedSwapMatchesAccountType(
+      lastUsedSwapSourceAsset ?? lastUsedFromCanonicalAsset,
+      swapPreviewAccountType,
+    );
+
   const fromAssetSelectOptions = useMemo(() => {
     if (
       fromAssetOptions.length > 0 ||
       section !== 'swap' ||
       hasLoadedPortfolioBalances ||
-      !lastUsedSwapAssets?.fromAssetId
+      !canPreviewLastUsedSwap ||
+      !lastUsedSwapSourceAsset
     ) {
       return fromAssetOptions;
     }
 
-    const lastUsedAsset = swapSourceAssets.find(
-      (asset) => asset.assetId === lastUsedSwapAssets.fromAssetId,
-    );
-    return lastUsedAsset
-      ? PortfolioFlowUtils.buildCanonicalAssetSelectOptions([lastUsedAsset])
-      : fromAssetOptions;
+    return PortfolioFlowUtils.buildCanonicalAssetSelectOptions([
+      lastUsedSwapSourceAsset,
+    ]);
   }, [
+    canPreviewLastUsedSwap,
     fromAssetOptions,
     hasLoadedPortfolioBalances,
-    lastUsedSwapAssets?.fromAssetId,
+    lastUsedSwapSourceAsset,
     section,
-    swapSourceAssets,
   ]);
 
   const fromCanonicalAsset = useMemo(() => {
@@ -1463,6 +1510,21 @@ export const Portfolio = ({
     selectedAccountFromAddress,
     toCanonicalAsset,
   ]);
+
+  const swapQuoteRecipient = resolvePortfolioSwapQuoteRecipient(
+    flowMode,
+    requiresRecipientInput,
+    resolvedToAddress,
+  );
+  const getQuoteAction = (quote: PortfolioQuote) =>
+    resolvePortfolioQuoteAction(
+      swapQuoteRecipient,
+      PortfolioApiUtils.canExecutePortfolioQuote(quote),
+    );
+  const quoteResponse =
+    fetchedQuotes?.swapRecipient === swapQuoteRecipient
+      ? fetchedQuotes?.response
+      : undefined;
 
   const resolvedFromAssetId = useMemo(
     () =>
@@ -1942,7 +2004,7 @@ export const Portfolio = ({
     if (!hasResolvedInitialAccountSelection || !selectedAccountKey) return;
 
     const shouldLoadBalances =
-      section === 'portfolio' ||
+      (section === 'portfolio' && !isAccountsMatrix) ||
       ((section === 'sell' || section === 'swap') &&
         !isCurrentSectionComingSoon);
     if (!shouldLoadBalances) return;
@@ -1959,6 +2021,7 @@ export const Portfolio = ({
     accountOptions,
     hasResolvedInitialAccountSelection,
     isCurrentSectionComingSoon,
+    isAccountsMatrix,
     section,
     selectedAccountKey,
   ]);
@@ -2420,6 +2483,14 @@ export const Portfolio = ({
       return;
     }
 
+    if (
+      section === 'swap' &&
+      !canPreviewLastUsedSwap &&
+      (!fromAssetId || !isSwapFromTokenReady)
+    ) {
+      return;
+    }
+
     if (toAssetOptions.some((option) => option.value === toAssetId)) {
       return;
     }
@@ -2429,7 +2500,9 @@ export const Portfolio = ({
     }
 
     const preferredToAssetId =
-      section === 'swap' ? lastUsedSwapAssets?.toAssetId : undefined;
+      section === 'swap' && canPreviewLastUsedSwap
+        ? lastUsedSwapAssets?.toAssetId
+        : undefined;
 
     setToAssetId(
       PortfolioFlowUtils.getDefaultSelectOptionValue(
@@ -2442,6 +2515,7 @@ export const Portfolio = ({
     fromAssetId,
     fromAssetOptions,
     fromCanonicalAsset,
+    canPreviewLastUsedSwap,
     hasLoadedLastUsedSwapAssets,
     hasLoadedSwapAvailableAssets,
     isSwapAvailableAssetsLoading,
@@ -2459,7 +2533,7 @@ export const Portfolio = ({
   ]);
 
   useEffect(() => {
-    setQuoteResponse(undefined);
+    setFetchedQuotes(undefined);
     setSelectedQuoteId('');
     resetFlowFormFields();
     if (section === 'portfolio') {
@@ -2634,6 +2708,7 @@ export const Portfolio = ({
         await PortfolioSwapCatalogCacheUtils.getCachedSwapCatalog();
       if (cached) {
         hasUsableCatalog = true;
+        setSwapCatalogLoadFailed(false);
         setSwapAvailableAssets(cached.response.assets);
         setPortfolioChains((current) =>
           mergePortfolioChainRecords(current, cached.response.chains),
@@ -2649,6 +2724,7 @@ export const Portfolio = ({
 
       const response =
         await PortfolioSwapCatalogCacheUtils.ensureSwapCatalogCached();
+      setSwapCatalogLoadFailed(false);
       setSwapAvailableAssets(response.assets);
       setPortfolioChains((current) =>
         mergePortfolioChainRecords(current, response.chains),
@@ -2657,6 +2733,7 @@ export const Portfolio = ({
       Logger.error('Unable to load swap available assets', error);
       if (!hasUsableCatalog) {
         setSwapAvailableAssets([]);
+        setSwapCatalogLoadFailed(true);
       }
     } finally {
       isSwapAvailableAssetsLoadInFlightRef.current = false;
@@ -3168,6 +3245,11 @@ export const Portfolio = ({
   ]);
 
   const handleRefreshPortfolioData = async () => {
+    if (isAccountsMatrix) {
+      accountsMatrixPortfolio.refresh();
+      return;
+    }
+
     if (!selectedAccountKey || isRefreshing) return;
 
     setIsRefreshing(true);
@@ -3270,7 +3352,7 @@ export const Portfolio = ({
       const quoteId = PortfolioApiUtils.resolveExecutablePortfolioQuoteId(
         response.quotes,
       );
-      setQuoteResponse(response);
+      setFetchedQuotes({ response, swapRecipient: swapQuoteRecipient });
       setSelectedQuoteId(quoteId);
       if (!options?.preserveExpandedQuotesPanel) {
         setIsQuotesPanelExpanded(false);
@@ -3284,7 +3366,7 @@ export const Portfolio = ({
         return { status: 'aborted' };
       }
       Logger.error('Unable to load portfolio quotes', error);
-      setQuoteResponse(undefined);
+      setFetchedQuotes(undefined);
       setSelectedQuoteId('');
       const amountError =
         PortfolioApiUtils.resolvePortfolioAmountQuoteError(error);
@@ -3326,7 +3408,7 @@ export const Portfolio = ({
 
     swapQuoteRefreshDeadlineRef.current = 0;
     setQuoteRefreshCountdown(null);
-    setQuoteResponse(undefined);
+    setFetchedQuotes(undefined);
     setSelectedQuoteId('');
     setIsQuotesPanelExpanded(false);
     setAmountQuoteError(null);
@@ -3340,6 +3422,7 @@ export const Portfolio = ({
     selectedAccountKey,
     fiatCurrency,
     paymentMethod,
+    swapQuoteRecipient,
   ]);
 
   const scheduleSwapQuoteAutoRefresh = useCallback(() => {
@@ -3422,6 +3505,7 @@ export const Portfolio = ({
     selectedAccountKey,
     fiatCurrency,
     paymentMethod,
+    swapQuoteRecipient,
     triggerFlowQuoteRefresh,
   ]);
 
@@ -3724,14 +3808,16 @@ export const Portfolio = ({
     };
   };
 
-  const executeQuote = async (quote: PortfolioQuote) => {
+  const handleContinueWithQuote = async (quote: PortfolioQuote) => {
     if (!flowSelectedAccount || !quoteResponse) return;
     const address = selectedAccountFromAddress;
     if (!address) {
       return;
     }
     const toAddress = resolvedToAddress;
-    if (!toAddress) {
+    const action = getQuoteAction(quote);
+    if (action === 'unavailable') return;
+    if (action === 'validate_recipient' || !toAddress) {
       setRecipientFieldError({
         type: PortfolioFlowUtils.normalizePortfolioRecipientAddress(
           recipientAddress,
@@ -4126,12 +4212,13 @@ export const Portfolio = ({
       !hasLoadedSwapAvailableAssets ||
       !isSwapFromTokenReady ||
       (fromAssetSelectOptions.length > 0 && !fromAssetId));
+  const lastUsedSwapPreview = canPreviewLastUsedSwap ? lastUsedSwapAssets : null;
   const fromAssetSelectValue =
     fromAssetId ||
-    (isSwapFormInitializing ? (lastUsedSwapAssets?.fromAssetId ?? '') : '');
+    (isSwapFormInitializing ? (lastUsedSwapPreview?.fromAssetId ?? '') : '');
   const toAssetSelectValue =
     toAssetId ||
-    (isSwapFormInitializing ? (lastUsedSwapAssets?.toAssetId ?? '') : '');
+    (isSwapFormInitializing ? (lastUsedSwapPreview?.toAssetId ?? '') : '');
   const isSwapSwitchDisabled = isSwapFormInitializing || !selectedFromRow;
 
   const renderFlow = () => {
@@ -4139,9 +4226,11 @@ export const Portfolio = ({
     const selectedQuote = quoteResponse?.quotes.find(
       (quote) => quote.quoteId === selectedQuoteId,
     );
-    const canExecuteSelectedQuote = selectedQuote
-      ? PortfolioApiUtils.canExecutePortfolioQuote(selectedQuote)
-      : false;
+    const selectedQuoteAction = selectedQuote
+      ? getQuoteAction(selectedQuote)
+      : 'unavailable';
+    const canContinueWithSelectedQuote =
+      !hasInsufficientFromBalance && selectedQuoteAction !== 'unavailable';
     const hasAvailableQuotes = (quoteResponse?.quotes.length ?? 0) > 0;
     const isAwaitingFirstSwapQuote =
       isQuoteAutoFetchSection(mode) &&
@@ -4361,15 +4450,19 @@ export const Portfolio = ({
       </div>
     );
 
-    const renderQuoteCard = (quote: PortfolioQuote) => (
-      <PortfolioQuoteCard
-        key={quote.quoteId}
-        quote={quote}
-        isSelected={selectedQuoteId === quote.quoteId}
-        isExecutable={PortfolioApiUtils.canExecutePortfolioQuote(quote)}
-        onSelect={() => setSelectedQuoteId(quote.quoteId)}
-      />
-    );
+    const renderQuoteCard = (quote: PortfolioQuote) => {
+      const action = getQuoteAction(quote);
+      return (
+        <PortfolioQuoteCard
+          key={quote.quoteId}
+          quote={quote}
+          isSelected={selectedQuoteId === quote.quoteId}
+          isExecutable={action === 'execute'}
+          isProvisional={action === 'validate_recipient'}
+          onSelect={() => setSelectedQuoteId(quote.quoteId)}
+        />
+      );
+    };
 
     const renderQuotesSection = () => {
       if (!hasAvailableQuotes || !quoteResponse) {
@@ -4481,17 +4574,47 @@ export const Portfolio = ({
         : mode === 'sell'
           ? !isRampAvailableAssetsLoading
           : true;
-    const shouldShowEmptyFromAssetError =
+    const swapDataLoadFailed =
+      mode === 'swap' &&
+      (swapCatalogLoadFailed || statusMessage === 'portfolio_load_error');
+    const fromAssetListSettled =
       fromAssetSelectOptions.length === 0 &&
       !isSwapFormInitializing &&
       !isPortfolioLoading &&
       isFromAssetCatalogReady;
+    const shouldShowSwapLoadError = fromAssetListSettled && swapDataLoadFailed;
+    const shouldShowEmptyFromAssetError =
+      fromAssetListSettled && !swapDataLoadFailed;
+
+    const renderSwapAssetLoadingPreview = () => (
+      <span className="portfolio-flow-select-loading" role="status">
+        <RotatingLogoComponent />
+        <span>{I18nUtils.getMessage('popup_html_loading')}</span>
+      </span>
+    );
+    const showSwapFromAssetLoading =
+      mode === 'swap' &&
+      isSwapFormInitializing &&
+      !(
+        fromAssetSelectValue &&
+        (portfolioRowByKey.has(fromAssetSelectValue) ||
+          canonicalAssetById.has(fromAssetSelectValue))
+      );
+    const showSwapToAssetLoading =
+      mode === 'swap' &&
+      isSwapFormInitializing &&
+      !(toAssetSelectValue && canonicalAssetById.has(toAssetSelectValue));
 
     const fromAssetSelect =
       mode !== 'buy' &&
       (mode === 'swap' || fromAssetSelectOptions.length > 0) ? (
         <PortfolioOverlayListSelect
           id="portfolio-from-asset"
+          className={
+            showSwapFromAssetLoading
+              ? 'portfolio-flow-select--loading'
+              : undefined
+          }
           label={I18nUtils.getMessage('portfolio_from_asset')}
           options={fromAssetSelectOptions}
           value={fromAssetSelectValue}
@@ -4500,16 +4623,21 @@ export const Portfolio = ({
             setFromAssetId(value);
           }}
           renderOption={renderFromAssetIdentity}
-          renderDisplay={renderFromAssetIdentity}
+          renderDisplay={(value) =>
+            renderFromAssetIdentity(value) ??
+            (showSwapFromAssetLoading ? renderSwapAssetLoadingPreview() : null)
+          }
           disabled={fromAssetSelectOptions.length === 0}
           error={
-            shouldShowEmptyFromAssetError
-              ? I18nUtils.getMessage(
-                  mode === 'swap'
-                    ? 'portfolio_swap_no_wallet_tokens'
-                    : 'portfolio_no_matching_assets',
-                )
-              : undefined
+            shouldShowSwapLoadError
+              ? I18nUtils.getMessage('portfolio_load_error')
+              : shouldShowEmptyFromAssetError
+                ? I18nUtils.getMessage(
+                    mode === 'swap'
+                      ? 'portfolio_swap_no_wallet_tokens'
+                      : 'portfolio_no_matching_assets',
+                  )
+                : undefined
           }
           listFooter={
             shouldShowEmptyFromAssetError && mode !== 'swap'
@@ -4523,12 +4651,20 @@ export const Portfolio = ({
       mode !== 'sell' && (mode === 'swap' || toAssetOptions.length > 0) ? (
         <PortfolioOverlayListSelect
           id="portfolio-to-asset"
+          className={
+            showSwapToAssetLoading
+              ? 'portfolio-flow-select--loading'
+              : undefined
+          }
           label={I18nUtils.getMessage('portfolio_to_asset')}
           options={filteredToAssetOptions}
           value={toAssetSelectValue}
           onChange={setToAssetId}
           renderOption={renderToAssetIdentity}
-          renderDisplay={renderToAssetIdentity}
+          renderDisplay={(value) =>
+            renderToAssetIdentity(value) ??
+            (showSwapToAssetLoading ? renderSwapAssetLoadingPreview() : null)
+          }
           disabled={toAssetOptions.length === 0}
           listHeader={
             <PortfolioToAssetFilter
@@ -4661,15 +4797,6 @@ export const Portfolio = ({
 
     return (
       <div className="portfolio-flow">
-        {isSwapFormInitializing ? (
-          <div
-            className="portfolio-flow-initializing"
-            data-testid="portfolio-swap-initializing"
-            role="status">
-            <RotatingLogoComponent />
-            <span>{I18nUtils.getMessage('popup_html_loading')}</span>
-          </div>
-        ) : null}
         {shouldShowFlowAccountSelectUpFront ? flowAccountSelect : null}
         {mode === 'buy' ? (
           <>
@@ -4740,7 +4867,7 @@ export const Portfolio = ({
               }
             />
             <div className="portfolio-flow-group">
-              {toAssetOptions.length > 0 ? (
+              {toAssetOptions.length > 0 || isSwapFormInitializing ? (
                 <div className="portfolio-flow-pair-row">
                   {toAssetSelect}
                   <div className="portfolio-flow-pair-row__secondary">
@@ -4791,28 +4918,19 @@ export const Portfolio = ({
             )}
           </div>
         )}
-        {(selectedQuoteId ||
-          (selectedQuote && !canExecuteSelectedQuote)) && (
+        {selectedQuote && (
           <div className="portfolio-flow-actions">
-            {selectedQuoteId && (
-              <ButtonComponent
-                label="portfolio_continue"
-                type={ButtonType.ALTERNATIVE}
-                disabled={
-                  !canExecuteSelectedQuote || hasInsufficientFromBalance
+            <ButtonComponent
+              label="portfolio_continue"
+              type={ButtonType.ALTERNATIVE}
+              disabled={!canContinueWithSelectedQuote}
+              onClick={() => {
+                if (canContinueWithSelectedQuote) {
+                  void handleContinueWithQuote(selectedQuote);
                 }
-                onClick={() => {
-                  if (
-                    selectedQuote &&
-                    canExecuteSelectedQuote &&
-                    !hasInsufficientFromBalance
-                  ) {
-                    void executeQuote(selectedQuote);
-                  }
-                }}
-              />
-            )}
-            {selectedQuote && !canExecuteSelectedQuote && (
+              }}
+            />
+            {selectedQuoteAction === 'unavailable' && (
               <div className="portfolio-status">
                 {I18nUtils.getMessage(
                   'portfolio_provider_execution_unavailable',
@@ -5010,6 +5128,24 @@ export const Portfolio = ({
       );
     }
 
+    if (isHiveAccountsView) {
+      return (
+        <PortfolioHiveAccountsSection
+          state={hiveAccountsPortfolio.state}
+          accountCount={hiveAccounts.length}
+        />
+      );
+    }
+
+    if (isEvmAccountsView) {
+      return (
+        <PortfolioEvmAccountsSection
+          state={evmAccountsPortfolio.state}
+          accounts={evmMatrixAccounts}
+        />
+      );
+    }
+
     if (showInitialPortfolioSpinner || showFlowLoadingSpinner) {
       return (
         <div className="rotating-logo-wrapper">
@@ -5039,6 +5175,9 @@ export const Portfolio = ({
     (section !== 'portfolio' && section !== 'history');
   const showPortfolioRefreshButton =
     !pendingInAppConfirmation && section === 'portfolio';
+  const isPortfolioRefreshPending = isAccountsMatrix
+    ? accountsMatrixPortfolio.state.status === 'loading'
+    : isPortfolioLoading || isRefreshing;
 
   return (
     <div className="portfolio-app-shell" data-testid="portfolio-page">
@@ -5122,26 +5261,43 @@ export const Portfolio = ({
                         <button
                           aria-label={I18nUtils.getMessage('portfolio_refresh')}
                           className="portfolio-refresh-button"
-                          disabled={isPortfolioLoading || isRefreshing}
+                          disabled={
+                            isPortfolioRefreshPending ||
+                            (isAccountsMatrix && accountsMatrixPortfolio.state.status === 'empty')
+                          }
                           onClick={() => void handleRefreshPortfolioData()}
                           title={I18nUtils.getMessage('portfolio_refresh')}
                           type="button">
                           <SVGIcon
                             className={`portfolio-refresh-icon ${
-                              isRefreshing || isPortfolioLoading ? 'rotate' : ''
+                              isPortfolioRefreshPending ? 'rotate' : ''
                             }`}
                             icon={SVGIcons.SWAPS_HISTORY_REFRESH}
                           />
                         </button>
                       )}
                     </div>
-                    {!pendingInAppConfirmation && (
+                    {!pendingInAppConfirmation && !isAccountsMatrix && (
                       <p>{I18nUtils.getMessage(pageDescriptionKey)}</p>
                     )}
                   </header>
                 )}
+                {showPortfolioRefreshButton && (
+                  <div
+                    className="portfolio-view-switch"
+                    role="group"
+                    aria-label={I18nUtils.getMessage('portfolio_section_portfolio')}>
+                    <SlidingBarComponent
+                      id="portfolio-view"
+                      values={PORTFOLIO_VIEWS}
+                      selectedValue={portfolioView}
+                      onChange={setPortfolioView}
+                    />
+                  </div>
+                )}
                 {renderSectionContent()}
-                {statusMessage &&
+                {!isAccountsMatrix &&
+                  statusMessage &&
                   statusMessage !== 'portfolio_no_quote_available' && (
                     <div className="portfolio-status" role="status">
                       {I18nUtils.getMessage(statusMessage, statusMessageParams)}

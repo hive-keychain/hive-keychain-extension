@@ -2,14 +2,13 @@
   "name": "__MSG_keychain__",
   "description": "__MSG_description__",
   "default_locale": "en",
-  "version": "4.1.8",
+  "version": "4.1.10",
   "permissions": [
     "storage",
     "scripting",
     "idle",
     "alarms",
     "notifications",
-    "webNavigation",
     "offscreen",
     "sidePanel"
   ],

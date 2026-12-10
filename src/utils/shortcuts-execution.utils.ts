@@ -215,6 +215,29 @@ const executeChangeAccountShortcut = async (shortcut: ShortcutDefinition) => {
   store.dispatch(setActiveAccountType(ChainType.HIVE));
 };
 
+/**
+ * Standalone LI.FI swap screens were replaced by Portfolio.
+ * Hive swap shortcuts still open the Hive swap pages.
+ */
+const resolvePortfolioSectionForRetiredEvmSwapScreen = (
+  screen: string,
+  chainType: ChainType | undefined,
+): 'swap' | 'history' | undefined => {
+  if (screen === EvmScreen.LIFI_HISTORY_PAGE) {
+    return 'history';
+  }
+  if (chainType !== ChainType.EVM) {
+    return undefined;
+  }
+  if (screen === MultichainScreen.TOKEN_SWAP_PAGE) {
+    return 'swap';
+  }
+  if (screen === MultichainScreen.TOKENS_SWAP_HISTORY) {
+    return 'history';
+  }
+  return undefined;
+};
+
 const executeNavigateShortcut = (shortcut: ShortcutDefinition) => {
   const targetScreen = ShortcutsUtils.normalizeShortcutNavigationTarget(
     shortcut.target,
@@ -222,6 +245,16 @@ const executeNavigateShortcut = (shortcut: ShortcutDefinition) => {
     | MultichainScreen
     | HiveScreen
     | EvmScreen;
+  const retiredEvmSwapSection = resolvePortfolioSectionForRetiredEvmSwapScreen(
+    targetScreen,
+    (store.getState().chain as Chain | undefined)?.type,
+  );
+  if (retiredEvmSwapSection) {
+    window.location.hash = `#${retiredEvmSwapSection}`;
+    store.dispatch(navigateTo(MultichainScreen.PORTFOLIO_PAGE));
+    return;
+  }
+
   const params = shortcut.params ?? {};
 
   if (

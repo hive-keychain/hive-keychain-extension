@@ -98,6 +98,10 @@ describe('GuidedTourComponent', () => {
 
     expect(await screen.findByTestId('guided-tour-overlay')).toBeInTheDocument();
     expect(screen.getByTestId('guided-tour-overlay')).toHaveClass('theme');
+    expect(screen.getByTestId('guided-tour-overlay')).not.toHaveClass(
+      'pass-through',
+    );
+    expect(screen.getByTestId('guided-tour-pane-top')).toBeInTheDocument();
     expect(screen.getByTestId('guided-tour-highlight')).toHaveStyle({
       borderRadius: '16px',
     });
@@ -336,6 +340,58 @@ describe('GuidedTourComponent', () => {
         expect.objectContaining({
           [GuidedTourId.ADD_EVM_ACCOUNT]: {
             status: GuidedTourStatus.DISMISSED,
+            currentStep: 3,
+          },
+        }),
+      );
+    });
+  });
+
+  it('leaves the import actions clickable on the last add-EVM step and completes the tour', async () => {
+    const user = userEvent.setup();
+    const onImport = jest.fn();
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key: LocalStorageKeyEnum) => {
+        if (key === LocalStorageKeyEnum.GUIDED_TOURS) {
+          return {
+            [GuidedTourId.ADD_EVM_ACCOUNT]: {
+              status: GuidedTourStatus.IN_PROGRESS,
+              currentStep: 3,
+            },
+          };
+        }
+        return undefined;
+      });
+    const saveSpy = jest.spyOn(LocalStorageUtils, 'saveValueInLocalStorage');
+
+    renderTour(
+      <>
+        <button data-guided-tour={GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM}>
+          EVM
+        </button>
+        <button onClick={onImport}>Import from a private key</button>
+        <GuidedTourComponent />
+      </>,
+    );
+
+    expect(await screen.findByTestId('guided-tour-overlay')).toHaveClass(
+      'pass-through',
+    );
+    expect(screen.queryByTestId('guided-tour-pane-top')).not.toBeInTheDocument();
+    expect(screen.getByTestId('guided-tour-dismiss-button')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Import from a private key' }),
+    );
+
+    expect(onImport).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalledWith(
+        LocalStorageKeyEnum.GUIDED_TOURS,
+        expect.objectContaining({
+          [GuidedTourId.ADD_EVM_ACCOUNT]: {
+            status: GuidedTourStatus.COMPLETED,
             currentStep: 3,
           },
         }),

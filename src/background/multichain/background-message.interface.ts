@@ -17,6 +17,8 @@ export type BaseBackgroundMessage = {
   command: BackgroundCommand | VaultCommand;
   value?: any;
   key?: string;
+  documentIdentity?: string;
+  lifecycleId?: string;
 };
 
 export type SendRequestMessage = {
@@ -24,6 +26,8 @@ export type SendRequestMessage = {
   request: any;
   domain: string;
   request_id: number;
+  documentIdentity: string;
+  lifecycleId?: string;
 };
 
 export type BackgroundMessage = BaseBackgroundMessage | SendRequestMessage;
@@ -37,6 +41,7 @@ export type BaseDialogMessage = {
   command: DialogCommand;
   msg?: any;
   requestSource?: PendingRequestSource;
+  documentIdentity?: string;
 };
 
 export type AnswerDialogMessage = {
@@ -56,6 +61,7 @@ export type SendConfirmHiveMessage = {
   hiveEngineConfig?: HiveEngineConfig;
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: (SendConfirmHiveMessage | SendConfirmEvmMessage)[];
 };
 
@@ -67,6 +73,7 @@ export type SendConfirmEvmMessage = {
   accounts: EvmAccountPublic[];
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: (SendConfirmHiveMessage | SendConfirmEvmMessage)[];
 };
 
@@ -95,6 +102,7 @@ export type UnlockDialogMessage = {
   msg: any;
   tab: number;
   dappInfo: string;
+  requestSource?: PendingRequestSource;
 };
 
 export type RegisterDialogMessage = {
@@ -119,6 +127,7 @@ export type ReturnLedgerSignatureMessage = {
 
 export type DialogReadyMessage = {
   command: DialogCommand.READY;
+  preserveFocus?: boolean;
 };
 
 export type DialogMessage =

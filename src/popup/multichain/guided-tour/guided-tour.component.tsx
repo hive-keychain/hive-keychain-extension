@@ -238,13 +238,24 @@ const GuidedTour = ({
       if (step.advanceOn === 'next') {
         return;
       }
-      const targetElement = GuidedTourUtils.getTargetElement(step.target);
       const eventTarget = event.target;
-      if (
-        !targetElement ||
-        !(eventTarget instanceof Node) ||
-        !targetElement.contains(eventTarget)
-      ) {
+      if (!(eventTarget instanceof Node)) {
+        return;
+      }
+      const tooltipOwner =
+        eventTarget instanceof Element
+          ? eventTarget
+          : eventTarget.parentElement;
+      if (tooltipOwner?.closest('[data-testid="guided-tour-tooltip"]')) {
+        return;
+      }
+
+      const targetElement = GuidedTourUtils.getTargetElement(step.target);
+      const clickedTarget =
+        !!targetElement && targetElement.contains(eventTarget);
+      const completesFromPageClick =
+        step.blockPage === false && displayedStepIndex === lastStepIndex;
+      if (!clickedTarget && !completesFromPageClick) {
         return;
       }
       if (displayedStepIndex < storedStep) {
@@ -297,6 +308,7 @@ const GuidedTour = ({
 
   return createPortal(
     <GuidedTourOverlayComponent
+      blockPage={displayedStep.blockPage !== false}
       blockTargetClick={showNext}
       descriptionKey={displayedStep.descriptionKey}
       onDismiss={handleDismiss}

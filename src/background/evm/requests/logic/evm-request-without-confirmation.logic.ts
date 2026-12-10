@@ -21,9 +21,8 @@ import {
   removeWhitelistedChainsForOrigin,
   setChainIdForOrigin,
 } from 'src/background/evm/evm-provider-state.utils';
-import { CommunicationUtils } from 'src/utils/communication.utils';
 import Logger from 'src/utils/logger.utils';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import { EvmCallBatchModule } from '@background/evm/evm-call-batch.module';
 import {
   EvmSubscriptionError,
@@ -37,6 +36,13 @@ export const evmRequestWithoutConfirmation = async (
   request: EvmRequest,
   dappInfo: EvmDappInfo,
 ) => {
+  const source = dappInfo.requestSource;
+  if (
+    source?.lifecycleId &&
+    !(await requestHandler.transitionApproval(
+      { ...source, requestId: request.request_id }, undefined, 'executing',
+    ))
+  ) return;
   let message: BackgroundMessage = {
     command: BackgroundCommand.SEND_EVM_RESPONSE,
     value: {
@@ -162,8 +168,8 @@ export const evmRequestWithoutConfirmation = async (
       await Promise.all(
         revokedRequests.map(async (requestData) => {
           if (!requestData.request || requestData.tab == null) return;
-          await CommunicationUtils.tabsSendMessage(
-            requestData.tab,
+          await DocumentResponseUtils.send(
+            requestData.dappInfo?.requestSource,
             {
               command: BackgroundCommand.SEND_EVM_ERROR,
               value: {
@@ -171,9 +177,6 @@ export const evmRequestWithoutConfirmation = async (
                 error: ProviderRpcErrorList.unauthorized,
               },
             },
-            getPendingRequestMessageOptions(
-              requestData.dappInfo?.requestSource,
-            ),
           );
         }),
       );
@@ -318,11 +321,9 @@ export const evmRequestWithoutConfirmation = async (
     origin: dappInfo.origin,
     frameId: dappInfo.requestSource?.frameId,
     documentId: dappInfo.requestSource?.documentId,
+    documentIdentity: dappInfo.requestSource?.documentIdentity,
+    lifecycleId: dappInfo.requestSource?.lifecycleId,
   });
-  CommunicationUtils.tabsSendMessage(
-    tab,
-    message,
-    getPendingRequestMessageOptions(dappInfo.requestSource),
-  );
+  await DocumentResponseUtils.send(dappInfo.requestSource, message);
   await EvmSubscriptionModule.flushNotifications();
 };

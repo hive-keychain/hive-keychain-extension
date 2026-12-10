@@ -48,7 +48,7 @@ import {
 } from '@interfaces/keychain.interface';
 import { TransactionOptions } from '@interfaces/keys.interface';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import {
   DIALOG_FEEDBACK_DISPLAY_MS,
   delayMs,
@@ -83,6 +83,8 @@ export const performHiveOperation = async (
           origin,
           frameId: source?.frameId,
           documentId: source?.documentId,
+          documentIdentity: source?.documentIdentity,
+          lifecycleId: source?.lifecycleId,
         }
       : undefined;
   const requestData = locator
@@ -224,11 +226,7 @@ export const performHiveOperation = async (
         delivery === 'silent'
           ? { ...message, command: DialogCommand.SEND_HIVE_RESPONSE }
           : message;
-      await CommunicationUtils.tabsSendMessage(
-        tab,
-        tabMessage,
-        getPendingRequestMessageOptions(source),
-      );
+      await DocumentResponseUtils.send(source, tabMessage);
       if (delivery === 'dialog') {
         await CommunicationUtils.runtimeSendMessage(
           source ? { ...message, requestSource: source } : message,
@@ -280,9 +278,6 @@ export const performHiveOperation = async (
   } finally {
     if (shouldWhitelist) {
       await addToWhitelist(request.username!, domain, request.type);
-    }
-    if (shouldWhitelist && delivery === 'dialog') {
-      await queueHandler.reprocessPendingRequests();
     }
   }
 };

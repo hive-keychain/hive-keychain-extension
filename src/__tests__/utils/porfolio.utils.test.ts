@@ -306,7 +306,7 @@ describe('porfolio.utils', () => {
       jest.restoreAllMocks();
     });
 
-    it('builds layer-one balances and totals for extended accounts', async () => {
+    it('counts savings and open orders in owned HIVE and HBD but not in spendable balances', async () => {
       jest.spyOn(PortfolioUtils, 'loadAndSetRPCsAndApis').mockResolvedValue(undefined);
       jest
         .spyOn(DynamicGlobalPropertiesUtils, 'getDynamicGlobalProperties')
@@ -360,11 +360,11 @@ describe('porfolio.utils', () => {
         (balance) => balance.symbol === 'HBD',
       );
       expect(hiveBalance?.balance).toBe(12);
-      expect(hiveBalance?.spendableBalance).toBe(11);
+      expect(hiveBalance?.spendableBalance).toBe(10);
       expect(hbdBalance?.balance).toBe(3);
-      expect(hbdBalance?.spendableBalance).toBe(2.5);
-      expect(portfolio[0].totalUSD).toBeGreaterThan(0);
-      expect(portfolio[0].totalHive).toBeGreaterThan(0);
+      expect(hbdBalance?.spendableBalance).toBe(2);
+      expect(portfolio[0].totalUSD).toBe(33);
+      expect(portfolio[0].totalHive).toBe(16.5);
       expect(tokens).toEqual([]);
       expect(loadTokens).toHaveBeenCalledTimes(1);
       expect(TokensUtils.getAllTokens).not.toHaveBeenCalled();

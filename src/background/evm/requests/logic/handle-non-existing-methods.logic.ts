@@ -6,9 +6,8 @@ import {
   ProviderRpcErrorList,
 } from '@interfaces/evm-provider.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
-import { CommunicationUtils } from 'src/utils/communication.utils';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import Logger from 'src/utils/logger.utils';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
 
 export const handleNonExistingMethod = async (
   requestHandler: EvmRequestHandler,
@@ -25,16 +24,14 @@ export const handleNonExistingMethod = async (
       error: ProviderRpcErrorList.nonExistingMethod,
     },
   };
-  CommunicationUtils.tabsSendMessage(
-    tab,
-    message,
-    getPendingRequestMessageOptions(dappInfo.requestSource),
-  );
+  await DocumentResponseUtils.send(dappInfo.requestSource, message);
   await requestHandler.removeRequestByLocator({
     requestId: request.request_id,
     tab,
     origin: dappInfo.origin,
     frameId: dappInfo.requestSource?.frameId,
     documentId: dappInfo.requestSource?.documentId,
+    documentIdentity: dappInfo.requestSource?.documentIdentity,
+    lifecycleId: dappInfo.requestSource?.lifecycleId,
   });
 };

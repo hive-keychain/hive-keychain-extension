@@ -51,6 +51,7 @@ export const RequestAddCustomEvmChain = ({
         tab,
         domain: dappInfo.domain,
         origin: dappInfo.origin,
+        requestSource: dappInfo.requestSource,
       },
     });
     window.close();
