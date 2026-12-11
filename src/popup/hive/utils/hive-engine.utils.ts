@@ -9,7 +9,6 @@ import { HiveEngineConfigUtils } from 'src/popup/hive/utils/hive-engine-config.u
 import { HiveTxUtils } from 'src/popup/hive/utils/hive-tx.utils';
 import { TokenRequestParams } from 'src/popup/hive/utils/token-request-params.interface';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
-import { useWorkingHiveEngineRPC } from 'src/utils/rpc-switcher.utils';
 
 const HIVE_ENGINE_RPC_TIMEOUT_MESSAGE = 'html_popup_tokens_timeout';
 
@@ -63,15 +62,26 @@ const runWithHiveEngineRpcFallback = async <T>(
   request: (rpc: string) => Promise<T>,
 ): Promise<T> => {
   const activeRpc = HiveEngineConfigUtils.getApi();
+  let lastError: unknown;
+
   try {
     return await request(activeRpc);
   } catch (error) {
-    const workingRpc = await useWorkingHiveEngineRPC(activeRpc);
-    if (workingRpc) {
-      return await request(workingRpc);
-    }
-    throw error;
+    lastError = error;
   }
+
+  const fallbackRpcs = (await HiveEngineConfigUtils.getFullRpcList()).filter(
+    (rpc) => rpc !== activeRpc,
+  );
+  for (const rpc of fallbackRpcs) {
+    try {
+      return await request(rpc);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError;
 };
 
 const sendOperation = async (
