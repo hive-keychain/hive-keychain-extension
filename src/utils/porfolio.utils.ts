@@ -1,5 +1,6 @@
 import type { ExtendedAccount } from '@hiveio/dhive';
 import { CurrencyPrices } from '@interfaces/bittrex.interface';
+import { HiveEngineConfig } from '@interfaces/hive-engine-rpc.interface';
 import { Rpc } from '@interfaces/rpc.interface';
 import { Token, TokenBalance, TokenMarket } from '@interfaces/tokens.interface';
 import CurrencyPricesUtils from '@popup/hive/utils/currency-prices.utils';
@@ -23,21 +24,20 @@ import LocalStorageUtils from 'src/utils/localStorage.utils';
  * Note: Will load rpc & set rpcs, from extension data or default values.
  */
 const loadAndSetRPCsAndApis = async () => {
-  const current_rpc: Rpc = await LocalStorageUtils.getValueFromLocalStorage(
-    LocalStorageKeyEnum.CURRENT_RPC,
-  );
-  let rpc = current_rpc || Config.rpc.DEFAULT;
-  const HiveEngineConfig = {
-    rpc: Config.hiveEngine.rpc,
-    mainnet: Config.hiveEngine.mainnet,
-    accountHistoryApi: Config.hiveEngine.accountHistoryApi,
-  };
+  const [currentRpc, hiveEngineConfig] = await Promise.all([
+    LocalStorageUtils.getValueFromLocalStorage(
+      LocalStorageKeyEnum.CURRENT_RPC,
+    ) as Promise<Rpc | undefined>,
+    LocalStorageUtils.getValueFromLocalStorage(
+      LocalStorageKeyEnum.HIVE_ENGINE_ACTIVE_CONFIG,
+    ) as Promise<HiveEngineConfig | undefined>,
+  ]);
+  const rpc = currentRpc || Config.rpc.DEFAULT;
 
   HiveTxUtils.setRpc(rpc);
-  HiveEngineConfigUtils.setActiveApi(HiveEngineConfig.rpc);
-  HiveEngineConfigUtils.setActiveAccountHistoryApi(
-    HiveEngineConfig.accountHistoryApi,
-  );
+  if (hiveEngineConfig?.rpc) {
+    HiveEngineConfigUtils.setActiveApi(hiveEngineConfig.rpc);
+  }
 };
 
 const loadUsersTokens = async (
