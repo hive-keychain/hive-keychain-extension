@@ -12,6 +12,7 @@ import {
   EditAccountParams,
   EvmEditAccountPopup,
 } from '@popup/evm/pages/home/settings/evm-accounts/evm-edit-account-popup/evm-edit-account-popup.component';
+import { EvmScreen } from '@popup/evm/reference-data/evm-screen.enum';
 import { EvmActiveAccountUtils } from '@popup/evm/utils/evm-active-account.utils';
 import { EvmAccountUtils } from '@popup/evm/utils/evm-account.utils';
 import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
@@ -513,6 +514,12 @@ const EvmAccounts = ({
             onClick={handleAddAddressClick}
           />
         )}
+        <ButtonComponent
+          type={ButtonType.ALTERNATIVE}
+          height="small"
+          label="evm_export_accounts_QR_button"
+          onClick={() => navigateTo(EvmScreen.EVM_EXPORT_ACCOUNTS_QR)}
+        />
       </div>
       {editParams && <EvmEditAccountPopup editParams={editParams} />}
       {accountToDelete && (

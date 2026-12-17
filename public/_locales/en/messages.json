@@ -6690,6 +6690,14 @@
     "message": "Add custom chain",
     "description": "Button to add a custom EVM chain"
   },
+  "evm_custom_chains_view_qr": {
+    "message": "View QR code",
+    "description": "Show a QR code for a saved custom EVM chain"
+  },
+  "evm_custom_chains_qr_invalid": {
+    "message": "This QR code is not a Keychain custom chain.",
+    "description": "Shown when a custom-chain QR cannot be displayed"
+  },
   "evm_custom_chains_modal_title": {
     "message": "Add custom chain",
     "description": "Modal title for adding custom chain"
@@ -7317,6 +7325,22 @@
   "evm_add_wallet_address_button": {
     "message": "Add wallet address",
     "description": "Add wallet address button"
+  },
+  "evm_export_accounts_QR_button": {
+    "message": "Export EVM accounts QR",
+    "description": "Open EVM account QR export for mobile transfer"
+  },
+  "evm_exported_accounts_QR": {
+    "message": "Export EVM Accounts by QR Code",
+    "description": "EVM account QR export page title"
+  },
+  "evm_exported_accounts_QR_empty": {
+    "message": "No software EVM accounts are available to export. Ledger accounts cannot be transferred by QR.",
+    "description": "Empty state for EVM QR export"
+  },
+  "evm_exported_accounts_QR_page": {
+    "message": "Page $1 / $2",
+    "description": "EVM QR export page indicator"
   },
   "evm_delete_seed_button": {
     "message": "Delete",

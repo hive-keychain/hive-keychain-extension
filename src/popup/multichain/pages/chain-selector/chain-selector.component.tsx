@@ -6,6 +6,7 @@ import { InputType } from '@common-ui/input/input-type.enum';
 import InputComponent from '@common-ui/input/input.component';
 import { Screen } from '@interfaces/screen.interface';
 import { AddCustomEvmChainForm } from '@popup/evm/pages/home/settings/evm-custom-chains/add-custom-evm-chain-form.component';
+import { EvmScreen } from '@popup/evm/reference-data/evm-screen.enum';
 import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
 import { setChain } from '@popup/multichain/actions/chain.actions';
 import { closeModal, openModal } from '@popup/multichain/actions/modal.actions';
@@ -356,6 +357,18 @@ const ChainSelector = ({
           inverted
         />
       </div>
+      <button
+        type="button"
+        className="custom-chain-qr-button"
+        data-testid={`btn-view-custom-chain-qr-${customChain.chainId}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          navigateToWithParams(EvmScreen.EVM_CUSTOM_CHAIN_QR, {
+            chain: customChain,
+          });
+        }}>
+        {I18nUtils.getMessage('evm_custom_chains_view_qr')}
+      </button>
     </div>
   );
 

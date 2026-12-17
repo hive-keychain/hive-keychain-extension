@@ -17,6 +17,7 @@ import { EvmNftCollectionPageComponent } from '@popup/evm/pages/home/evm-nft-pag
 import { EvmNftTransferPageComponent } from '@popup/evm/pages/home/evm-nft-pages/evm-nft-transfer/evm-nft-transfer-page.component';
 import { EvmReceiveComponent } from '@popup/evm/pages/home/receive/evm-receive.component';
 import { EvmAccountsComponent } from '@popup/evm/pages/home/settings/evm-accounts/evm-accounts.component';
+import { CustomEvmChainQrComponent } from '@popup/evm/pages/home/settings/evm-custom-chains/custom-evm-chain-qr.component';
 import { EvmCustomChainsComponent } from '@popup/evm/pages/home/settings/evm-custom-chains/evm-custom-chains.component';
 import { EvmTransactionResultComponent } from '@popup/evm/pages/home/transaction-result/transaction-result.component';
 import { EvmTransferComponent } from '@popup/evm/pages/home/transfer/evm-transfer.component';
@@ -388,6 +389,8 @@ const UnifiedRouter = ({
         return <SettingsContactsPageComponent />;
       case EvmScreen.EVM_CUSTOM_CHAINS:
         return <EvmCustomChainsComponent />;
+      case EvmScreen.EVM_CUSTOM_CHAIN_QR:
+        return <CustomEvmChainQrComponent />;
       case EvmScreen.EVM_DAPPS_CONNECTIONS:
         return <SettingsConnectedDappsPageComponent />;
       case EvmScreen.EVM_CUSTOM_TOKENS_PAGE:

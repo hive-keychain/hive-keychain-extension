@@ -1,0 +1,31 @@
+.custom-evm-chain-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+
+  &__empty {
+    margin: 24px;
+    text-align: center;
+    color: var(--main-font-color);
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    row-gap: 16px;
+    width: 80%;
+    padding: 16px;
+    background: var(--card-background);
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+  }
+
+  &__name {
+    color: var(--main-font-color);
+    text-align: center;
+  }
+}

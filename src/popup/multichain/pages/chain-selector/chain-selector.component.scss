@@ -190,6 +190,20 @@
         }
 
         &.chain-card--custom {
+          height: auto;
+          min-height: 130px;
+
+          .custom-chain-qr-button {
+            margin: 0;
+            padding: 0;
+            border: none;
+            background: transparent;
+            color: var(--main-font-color);
+            cursor: pointer;
+            font-size: 12px;
+            text-decoration: underline;
+          }
+
           @media (hover: hover) and (pointer: fine) {
             .custom-chain-delete-icon {
               opacity: 0;
