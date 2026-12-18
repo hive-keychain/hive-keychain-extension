@@ -5,6 +5,7 @@ import { EvmFormatUtils } from '@popup/evm/utils/evm-format.utils';
 import { EvmTransactionParserUtils } from '@popup/evm/utils/evm-transaction-parser.utils';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
+import { validateEvmRequest } from 'src/content-scripts/evm/evm-request-validation';
 import { useTransactionHook } from 'src/dialog/evm/requests/transaction-warnings/transaction.hook';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
@@ -67,6 +68,62 @@ describe('SignTypedData spending permissions', () => {
       .mockResolvedValue({} as any);
   });
 
+  const renderRequest = (typedData: object | string) => {
+    render(
+      <SignTypedData
+        accounts={[{ address: OWNER } as any]}
+        afterCancel={jest.fn()}
+        data={
+          {
+            dappInfo: { domain: 'app.example', origin: 'https://app.example' },
+            tab: 1,
+          } as any
+        }
+        request={validateEvmRequest({
+          method: EvmRequestMethod.ETH_SIGN_DATA_4,
+          params: [OWNER, typedData],
+          request_id: 4,
+        })}
+      />,
+    );
+  };
+
+  it.each([true, false])(
+    'displays allowed=%s and warns only for unlimited permits',
+    async (allowed) => {
+      renderRequest(
+        JSON.stringify({
+          types: {
+            Permit: [
+              { name: 'spender', type: 'address' },
+              { name: 'allowed', type: 'bool' },
+            ],
+          },
+          primaryType: 'Permit',
+          domain: { name: 'DAI', chainId: 1, verifyingContract: TOKEN },
+          message: { spender: SPENDER, allowed },
+        }),
+      );
+
+      await waitFor(() => {
+        const fields = transactionHook.setFields.mock.calls.at(-1)?.[0];
+        expect(fields?.otherFields).toContainEqual(
+          expect.objectContaining({ name: 'allowed', value: String(allowed) }),
+        );
+        const warning = expect.objectContaining({
+          warnings: expect.arrayContaining([
+            expect.objectContaining({ message: 'evm_warning_unlimited_approval' }),
+          ]),
+        });
+        if (allowed) {
+          expect(fields.otherFields).toContainEqual(warning);
+        } else {
+          expect(fields.otherFields).not.toContainEqual(warning);
+        }
+      });
+    },
+  );
+
   it('prepends a Permit2 PermitSingle summary and unlimited warning', async () => {
     const typedData = {
       domain: {
@@ -100,25 +157,7 @@ describe('SignTypedData spending permissions', () => {
       },
     };
 
-    render(
-      <SignTypedData
-        accounts={[{ address: OWNER } as any]}
-        afterCancel={jest.fn()}
-        data={
-          {
-            dappInfo: { domain: 'app.example', origin: 'https://app.example' },
-            tab: 1,
-          } as any
-        }
-        request={
-          {
-            method: EvmRequestMethod.ETH_SIGN_DATA_4,
-            params: [OWNER, typedData],
-            request_id: 4,
-          } as any
-        }
-      />,
-    );
+    renderRequest(typedData);
 
     await waitFor(() => {
       const latest = transactionHook.setFields.mock.calls.at(-1)?.[0];
