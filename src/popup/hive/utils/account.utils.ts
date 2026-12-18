@@ -464,9 +464,12 @@ const downloadMultichainAccounts = async (
     evmAccounts,
     settings,
   };
-  const data = new Blob([await EncryptUtils.encryptJson(exportedAccounts, mk)], {
-    type: 'text/plain',
-  });
+  const data = new Blob(
+    [await EncryptUtils.encryptJson(exportedAccounts, mk)],
+    {
+      type: 'text/plain',
+    },
+  );
   const url = window.URL.createObjectURL(data);
   const a = document.createElement('a');
   a.href = url;
@@ -789,7 +792,7 @@ const processAuthorityUpdate = async (
   }
 
   /** Use weight_threshold as default weight */
-  const finalWeight = weight || userAccount[role].weight_threshold;
+  const finalWeight = weight ?? userAccount[role].weight_threshold;
   updatedAuthority.account_auths.push([authorizedUsername, +finalWeight]);
   updatedAuthority.account_auths.sort((a, b) => a[0].localeCompare(b[0]));
 
