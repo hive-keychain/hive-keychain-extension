@@ -4780,6 +4780,10 @@
     "message": "Voir la transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Statut de la transaction inconnu. Vérifiez l’historique de votre compte avant de la renvoyer.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Erreur de délai réseau : veuillez vérifier votre connexion !",
     "description": "General word"

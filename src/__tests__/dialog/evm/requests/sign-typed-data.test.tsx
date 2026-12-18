@@ -1,5 +1,7 @@
-import { SignTypedData } from '@dialog/evm/requests/sign-typed-data';
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
+import { EvmRequestItem } from '@dialog/evm/components/evm-request-item/evm-request-item';
+import { SignTypedData } from '@dialog/evm/requests/sign-typed-data';
+import type { TransactionConfirmationField } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
 import { EvmFormatUtils } from '@popup/evm/utils/evm-format.utils';
 import { EvmTransactionParserUtils } from '@popup/evm/utils/evm-transaction-parser.utils';
@@ -87,6 +89,131 @@ describe('SignTypedData spending permissions', () => {
       />,
     );
   };
+
+  const getDisplayedFields = async (): Promise<
+    TransactionConfirmationField[]
+  > => {
+    await waitFor(() =>
+      expect(transactionHook.hydrateDomainFieldWarnings).toHaveBeenCalled(),
+    );
+    return transactionHook.setFields.mock.calls.at(-1)[0].otherFields;
+  };
+
+  it.each([
+    ['uint256', '0xde0b6b3a7640000', '1,000,000,000,000,000,000'],
+    ['uint160', '0X3E8', '1,000'],
+    ['uint8', '0b101', '5'],
+    ['uint48', '0o17', '15'],
+    ['uint256', '1000', '1,000'],
+    ['uint256', '9007199254740993', '9,007,199,254,740,993'],
+    ['uint256', 0, '0'],
+  ])(
+    'shows the exact %s order amount for %s',
+    async (type, amount, expected) => {
+      renderRequest({
+        primaryType: 'Order',
+        domain: {},
+        types: { Order: [{ name: 'amount', type }] },
+        message: { amount },
+      });
+
+      expect(await getDisplayedFields()).toContainEqual(
+        expect.objectContaining({ name: 'amount', value: expected }),
+      );
+    },
+  );
+
+  it('falls back to the original data instead of parsing a partial integer', async () => {
+    const payload = {
+      primaryType: 'Order',
+      domain: {},
+      types: { Order: [{ name: 'amount', type: 'uint256' }] },
+      message: { amount: '12abc' },
+    };
+    renderRequest(payload);
+    expect(await getDisplayedFields()).toContainEqual(
+      expect.objectContaining({
+        name: 'evm_raw_data',
+        value: JSON.stringify(payload),
+      }),
+    );
+  });
+
+  it('shows the same full integer in a permit summary and its value field', async () => {
+    const value = '0x' + 'f'.repeat(63);
+    const expected = BigInt(value).toLocaleString('en-US');
+    renderRequest({
+      primaryType: 'Permit',
+      domain: { chainId: 1, verifyingContract: TOKEN },
+      types: {
+        Permit: [
+          { name: 'spender', type: 'address' },
+          { name: 'value', type: 'uint256' },
+        ],
+      },
+      message: { spender: SPENDER, value },
+    });
+
+    const fields = await getDisplayedFields();
+    for (const name of ['evm_operation_amount', 'value']) {
+      const field = fields.find((item) => item.name === name)!;
+      expect(field.value).toBe(expected);
+      expect(
+        render(<EvmRequestItem field={field} />).container.textContent,
+      ).toContain(expected);
+    }
+  });
+
+  it('displays the amount alongside the bytes32 nonce of a transfer authorization', async () => {
+    const nonce = '0x' + '12'.repeat(32);
+    renderRequest(
+      JSON.stringify({
+        primaryType: 'TransferWithAuthorization',
+        domain: { chainId: 1, verifyingContract: TOKEN },
+        types: {
+          TransferWithAuthorization: [
+            { name: 'from', type: 'address' },
+            { name: 'to', type: 'address' },
+            { name: 'value', type: 'uint256' },
+            { name: 'validAfter', type: 'uint256' },
+            { name: 'validBefore', type: 'uint256' },
+            { name: 'nonce', type: 'bytes32' },
+          ],
+        },
+        message: {
+          from: OWNER,
+          to: SPENDER,
+          value: '0x3e8',
+          validAfter: 0,
+          validBefore: '2000000000',
+          nonce,
+        },
+      }),
+    );
+    expect(await getDisplayedFields()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'value', value: '1,000' }),
+        expect.objectContaining({ name: 'nonce', value: nonce }),
+      ]),
+    );
+  });
+
+  it.each(['uint256[]', 'uint256[2]'])(
+    'formats each item of %s',
+    async (type) => {
+      renderRequest({
+        primaryType: 'Order',
+        domain: {},
+        types: { Order: [{ name: 'amounts', type }] },
+        message: { amounts: ['0b101', '0x3e8'] },
+      });
+      const fields = await getDisplayedFields();
+      const amounts = fields.find((field) => field.name === 'amounts')!;
+      const { getByText } = render(amounts.value);
+      expect(getByText('5')).toBeTruthy();
+      expect(getByText('1,000')).toBeTruthy();
+    },
+  );
 
   it.each([true, false])(
     'displays allowed=%s and warns only for unlimited permits',

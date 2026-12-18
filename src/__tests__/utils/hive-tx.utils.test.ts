@@ -1,8 +1,10 @@
 import { KeychainApi } from '@api/keychain';
+import RPCModule from '@background/hive/modules/rpc.module';
 import Hive, { Settings } from '@engrave/ledger-app-hive';
 import { HiveTxUtils } from 'src/popup/hive/utils/hive-tx.utils';
 import { KeysUtils } from '@popup/hive/utils/keys.utils';
 import AccountUtils from '@popup/hive/utils/account.utils';
+import RpcUtils from '@popup/hive/utils/rpc.utils';
 import TransferUtils from '@hiveapp/utils/transfer.utils';
 import {
   AccountCreateOperation,
@@ -10,6 +12,7 @@ import {
   SignedTransaction,
 } from '@hiveio/dhive';
 import { DefaultRpcs } from '@reference-data/default-rpc.list';
+import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import {
   Transaction as HiveTransaction,
   config as HiveTxConfig,
@@ -18,7 +21,9 @@ import accounts from 'src/__tests__/utils-for-testing/data/accounts';
 import mk from 'src/__tests__/utils-for-testing/data/mk';
 import userData from 'src/__tests__/utils-for-testing/data/user-data';
 import { KeychainError } from 'src/keychain-error';
+import { AsyncUtils } from 'src/utils/async.utils';
 import { LedgerUtils } from 'src/utils/ledger.utils';
+import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 import VaultUtils from 'src/utils/vault.utils';
 
@@ -242,6 +247,181 @@ describe('hive-tx.utils.ts tests:\n', () => {
         }
       });
     });
+  });
+
+  describe('RPC failover around a Hive broadcast', () => {
+    const operations = [
+      TransferUtils.getTransferOperation('sender', 'receiver', '1.000 HBD', ''),
+    ];
+    const key = userData.one.nonEncryptKeys.active;
+    const current = { uri: 'https://current.rpc', testnet: false };
+    const next = { uri: 'https://next.rpc', testnet: false };
+    const originalFetch = global.fetch;
+    const rpcResponse = (result: object) => ({
+      ok: true,
+      json: async () => ({ id: 1, result }),
+    });
+    const properties = rpcResponse({
+      head_block_number: 1,
+      head_block_id: 'ab'.repeat(20),
+    });
+    const timeout = new Error('hive_tx_network_error');
+    let originalNode: string;
+    let fetchRpc: jest.Mock;
+
+    beforeEach(() => {
+      originalNode = HiveTxConfig.node;
+      HiveTxConfig.node = current.uri;
+      jest.mocked(HiveTxUtils.getData).mockRestore();
+      jest.spyOn(AsyncUtils, 'sleep').mockResolvedValue(undefined);
+      jest.spyOn(RpcUtils, 'getFullList').mockReturnValue([current, next]);
+      jest.spyOn(RPCModule, 'setActiveRpc').mockResolvedValue(undefined);
+      jest
+        .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+        .mockImplementation(async (key) =>
+          key === LocalStorageKeyEnum.SWITCH_RPC_AUTO ? true : current,
+        );
+      fetchRpc = jest.fn();
+      global.fetch = fetchRpc;
+    });
+
+    afterEach(() => {
+      HiveTxConfig.node = originalNode;
+      global.fetch = originalFetch;
+    });
+
+    const requests = () =>
+      fetchRpc.mock.calls.map(([, init]) => JSON.parse(init.body));
+
+    it('retries preparation on another RPC and signs and broadcasts once', async () => {
+      fetchRpc
+        .mockRejectedValueOnce(timeout)
+        .mockResolvedValueOnce(properties)
+        .mockResolvedValueOnce(rpcResponse({}));
+      const sign = jest.spyOn(HiveTransaction.prototype, 'sign');
+
+      await expect(
+        HiveTxUtils.sendOperation(operations, key),
+      ).resolves.toMatchObject({
+        tx_id: expect.stringMatching(/^[0-9a-f]{40}$/),
+      });
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(requests().map(({ method }) => method)).toEqual([
+        'condenser_api.get_dynamic_global_properties',
+        'condenser_api.get_dynamic_global_properties',
+        'condenser_api.broadcast_transaction',
+      ]);
+      expect(fetchRpc.mock.calls[2][0]).toBe(next.uri);
+    });
+
+    it('preserves an explicit chain rejection without a retry or a status lookup', async () => {
+      fetchRpc.mockResolvedValueOnce(properties).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          error: { data: { name: 'not_enough_rc_exception', stack: [] } },
+        }),
+      });
+      await expect(HiveTxUtils.sendOperation(operations, key)).rejects.toThrow(
+        'not_enough_rc',
+      );
+      expect(fetchRpc).toHaveBeenCalledTimes(2);
+    });
+
+    it('looks up the original id after a lost response without creating a second payment', async () => {
+      fetchRpc
+        .mockResolvedValueOnce(properties)
+        .mockRejectedValueOnce(timeout)
+        .mockImplementation(async (_, init) => {
+          if (
+            JSON.parse(init.body).method ===
+            'condenser_api.get_dynamic_global_properties'
+          ) {
+            return rpcResponse({
+              head_block_number: 2,
+              head_block_id: 'cd'.repeat(20),
+            });
+          }
+          return rpcResponse({ status: 'unknown' });
+        });
+      const sign = jest.spyOn(HiveTransaction.prototype, 'sign');
+
+      const result = await HiveTxUtils.sendOperation(
+        operations,
+        key,
+        true,
+      ).catch((error: unknown) => error);
+      const [create, broadcast, ...lookups] = requests();
+      expect(create.method).toBe('condenser_api.get_dynamic_global_properties');
+      expect(broadcast.method).toBe('condenser_api.broadcast_transaction');
+      expect(
+        requests().filter(
+          ({ method }) => method === 'condenser_api.broadcast_transaction',
+        ),
+      ).toHaveLength(1);
+      expect(sign).toHaveBeenCalledTimes(1);
+      const { txId } = new HiveTransaction(broadcast.params[0]).digest();
+      expect(lookups.length).toBeGreaterThan(0);
+      for (const lookup of lookups) {
+        expect(lookup).toMatchObject({
+          method: 'transaction_status_api.find_transaction',
+          params: { transaction_id: txId },
+        });
+      }
+      expect(result).toMatchObject({
+        message: 'hive_tx_status_unknown',
+        trace: { status: 'unknown', tx_id: txId },
+      });
+    });
+
+    it('recovers a confirmed payment by id when the first node stops responding', async () => {
+      fetchRpc
+        .mockResolvedValueOnce(properties)
+        .mockRejectedValueOnce(timeout)
+        .mockRejectedValueOnce(timeout)
+        .mockResolvedValue(rpcResponse({ status: 'within_reversible_block' }));
+
+      const result = await HiveTxUtils.sendOperation(operations, key, true);
+      const { txId } = new HiveTransaction(requests()[1].params[0]).digest();
+      expect(result).toEqual({ id: txId, tx_id: txId, confirmed: true });
+      expect(requests().map(({ method }) => method)).toEqual([
+        'condenser_api.get_dynamic_global_properties',
+        'condenser_api.broadcast_transaction',
+        'transaction_status_api.find_transaction',
+        'transaction_status_api.find_transaction',
+      ]);
+      expect(fetchRpc.mock.calls[3][0]).toBe(next.uri);
+    });
+
+    it.each(['broadcast', 'confirmation'])(
+      'never resubmits an externally signed transaction after a %s timeout',
+      async (stage) => {
+        const tx = {
+          ...constants.tx,
+          operations,
+          expiration: '2030-01-01T00:00:00',
+        };
+        const { txId } = new HiveTransaction(tx).digest();
+        if (stage === 'confirmation') {
+          fetchRpc.mockResolvedValueOnce(rpcResponse({}));
+        }
+        fetchRpc.mockRejectedValue(timeout);
+        await expect(
+          HiveTxUtils.broadcastAndConfirmTransactionWithSignature(
+            tx,
+            'ab'.repeat(65),
+            true,
+          ),
+        ).rejects.toMatchObject({
+          message: 'hive_tx_status_unknown',
+          trace: { status: 'unknown', tx_id: txId },
+        });
+        expect(
+          requests().filter(
+            ({ method }) => method === 'condenser_api.broadcast_transaction',
+          ),
+        ).toHaveLength(1);
+      },
+    );
   });
 
   describe('signTransaction cases:\n', () => {

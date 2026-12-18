@@ -4750,6 +4750,10 @@
     "message": "Lihat transaksi",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Status transaksi tidak diketahui. Periksa riwayat akun Anda sebelum mengirim ulang.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Koneksi terputus. Silakan periksa jaringan Anda!",
     "description": "General word"

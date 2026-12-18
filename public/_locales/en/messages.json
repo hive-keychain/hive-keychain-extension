@@ -4926,6 +4926,10 @@
     "message": "See transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Transaction status unknown. Check your account history before sending again.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Network Timeout Error: Please check your connection!",
     "description": "General word"
