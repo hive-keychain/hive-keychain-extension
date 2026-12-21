@@ -1,5 +1,8 @@
 import { HiveRequestsHandler } from '@background/hive/requests/hive-request-handler';
-import { KeychainRequest } from '@interfaces/keychain.interface';
+import {
+  KeychainRequest,
+  KeychainRequestTypes,
+} from '@interfaces/keychain.interface';
 import { LocalAccount } from '@interfaces/local-account.interface';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
 import { anonymousRequests } from 'src/utils/requests.utils';
@@ -18,11 +21,19 @@ export const applyValidatedHiveDialogEdits = (
   const usernameIsLocalAccount = accounts?.some(
     (account) => account.name === dialogUsername,
   );
+  const dialogSelectedLocalAccount =
+    !!dialogUsername && !!usernameIsLocalAccount;
   if (
+    dialogSelectedLocalAccount &&
+    (persisted.type === KeychainRequestTypes.transfer ||
+      (!persistedUsername && anonymousRequests.includes(persisted.type)))
+  ) {
+    next.username = dialogUsername;
+  } else if (
     !persistedUsername &&
     dialogUsername &&
-    anonymousRequests.includes(persisted.type) &&
-    (usernameIsLocalAccount || allowKeylessUsername)
+    allowKeylessUsername &&
+    anonymousRequests.includes(persisted.type)
   ) {
     next.username = dialogUsername;
   }
