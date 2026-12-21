@@ -5214,6 +5214,10 @@
     "message": "Requested public key",
     "description": "Multisig transaction requested signer"
   },
+  "multisig_requested_key_type": {
+    "message": "Key type",
+    "description": "Multisig signing key role shown on the confirmation dialog"
+  },
   "multisig_key_is_ledger_hint": {
     "message": "Your key uses Ledger. It is not compatible with our version of Multisig",
     "description": "Explanation of why Ledger cannot work with multisig"

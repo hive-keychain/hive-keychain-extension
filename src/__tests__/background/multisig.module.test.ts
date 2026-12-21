@@ -5,6 +5,7 @@ import { MultisigUtils } from '@popup/hive/utils/multisig.utils';
 import { KeychainKeyTypes } from 'hive-keychain-commons';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
+import userData from 'src/__tests__/utils-for-testing/data/user-data';
 
 jest.spyOn(global, 'setInterval').mockImplementation(() => 123 as unknown as ReturnType<typeof setInterval>);
 
@@ -14,19 +15,27 @@ const mockVolatileEmit = jest.fn((cmd: string, msg: unknown, ack?: (v: string) =
   }
 });
 
+const socketListeners: Record<string, (...args: any[]) => void> = {};
+
 const mockSocket = {
   connected: false,
   connect: jest.fn(function (this: { connected: boolean }) {
     this.connected = true;
   }),
-  on: jest.fn(),
+  on: jest.fn((event: string, handler: (...args: any[]) => void) => {
+    socketListeners[event] = handler;
+  }),
   emit: jest.fn((_ev: string, _a?: unknown, cb?: (r: unknown) => void) => {
     if (typeof cb === 'function') {
       cb({ errors: {} });
     }
   }),
   volatile: { emit: mockVolatileEmit },
-  removeAllListeners: jest.fn(),
+  removeAllListeners: jest.fn((event?: string) => {
+    if (event) {
+      delete socketListeners[event];
+    }
+  }),
   off: jest.fn(),
 };
 
@@ -74,10 +83,33 @@ jest.mock('src/config', () => ({
   },
 }));
 
+const postingMultisigConfig = {
+  [userData.one.username]: {
+    isEnabled: true,
+    active: { isEnabled: false, publicKey: '', message: '' },
+    posting: {
+      isEnabled: true,
+      publicKey: userData.one.encryptKeys.posting,
+      message: 'connected-posting',
+    },
+  },
+};
+
+const connectPostingSigner = async () => {
+  jest
+    .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+    .mockResolvedValue(postingMultisigConfig as any);
+  await MultisigModule.start();
+  await socketListeners.connect();
+};
+
 describe('multisig.module', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSocket.connected = false;
+    Object.keys(socketListeners).forEach((event) => {
+      delete socketListeners[event];
+    });
   });
 
   describe('encodeMetadata', () => {
@@ -115,6 +147,76 @@ describe('multisig.module', () => {
       await expect(
         MultisigModule.processSignatureRequest(sigReq, signer),
       ).resolves.toBeUndefined();
+    });
+
+    it('decrypts with the posting key when the connected posting key is targeted', async () => {
+      await connectPostingSigner();
+      jest.spyOn(MkModule, 'getMk').mockResolvedValue('mk');
+      jest
+        .spyOn(BgdAccountsUtils, 'getAccountsFromLocalStorage')
+        .mockResolvedValue([
+          {
+            name: userData.one.username,
+            keys: {
+              active: userData.one.nonEncryptKeys.active,
+              activePubkey: userData.one.encryptKeys.active,
+              posting: userData.one.nonEncryptKeys.posting,
+              postingPubkey: userData.one.encryptKeys.posting,
+            },
+          },
+        ] as any);
+      (MultisigUtils.decodeTransaction as jest.Mock).mockResolvedValueOnce(null);
+
+      const signer = {
+        id: 1,
+        publicKey: userData.one.encryptKeys.posting,
+        encryptedTransaction: 'enc',
+      };
+      const sigReq = {
+        id: 11,
+        keyType: KeychainKeyTypes.posting,
+      } as any;
+
+      await expect(
+        MultisigModule.processSignatureRequest(sigReq, signer),
+      ).resolves.toBeUndefined();
+      expect(MultisigUtils.decodeTransaction).toHaveBeenCalledWith(
+        'enc',
+        userData.one.nonEncryptKeys.posting,
+      );
+    });
+
+    it('refuses an Active keyType request that targets the connected posting key', async () => {
+      await connectPostingSigner();
+      jest.spyOn(MkModule, 'getMk').mockResolvedValue('mk');
+      jest
+        .spyOn(BgdAccountsUtils, 'getAccountsFromLocalStorage')
+        .mockResolvedValue([
+          {
+            name: userData.one.username,
+            keys: {
+              active: userData.one.nonEncryptKeys.active,
+              activePubkey: userData.one.encryptKeys.active,
+              posting: userData.one.nonEncryptKeys.posting,
+              postingPubkey: userData.one.encryptKeys.posting,
+            },
+          },
+        ] as any);
+
+      const signer = {
+        id: 1,
+        publicKey: userData.one.encryptKeys.posting,
+        encryptedTransaction: 'enc',
+      };
+      const sigReq = {
+        id: 12,
+        keyType: KeychainKeyTypes.active,
+      } as any;
+
+      await expect(
+        MultisigModule.processSignatureRequest(sigReq, signer),
+      ).resolves.toBeUndefined();
+      expect(MultisigUtils.decodeTransaction).not.toHaveBeenCalled();
     });
   });
 

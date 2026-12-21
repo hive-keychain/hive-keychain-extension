@@ -6,7 +6,8 @@ import {
 } from '@background/multichain/background-message.interface';
 import { waitUntilDialogIsReady } from '@background/utils/window.utils';
 import type { SignedTransaction } from '@hiveio/dhive';
-import { TransactionOptionsMetadata } from '@interfaces/keys.interface';
+import { Keys, TransactionOptionsMetadata } from '@interfaces/keys.interface';
+import { LocalAccount } from '@interfaces/local-account.interface';
 import {
   ConnectDisconnectMessage,
   MultisigAcceptRejectTxData,
@@ -555,6 +556,56 @@ const getRequestSignatureMessage = async (
   });
 };
 
+const getLocalPublicKeyForRole = (
+  localAccount: LocalAccount,
+  role: KeychainKeyTypesLC,
+): string | undefined => {
+  const storedPublicKey = localAccount.keys[`${role}Pubkey` as keyof Keys];
+  if (storedPublicKey) {
+    return storedPublicKey.toString();
+  }
+
+  const privateKey = localAccount.keys[role];
+  if (!privateKey) {
+    return undefined;
+  }
+
+  return (
+    KeysUtils.getPublicKeyFromPrivateKeyString(privateKey.toString()) ??
+    undefined
+  );
+};
+
+const getConnectedMultisigSigningKey = (
+  localAccount: LocalAccount,
+  publicKey: string,
+  keyType: KeychainKeyTypes,
+): string | undefined => {
+  const requestedRole = keyType?.toLowerCase() as KeychainKeyTypesLC;
+  if (
+    requestedRole !== KeychainKeyTypesLC.active &&
+    requestedRole !== KeychainKeyTypesLC.posting
+  ) {
+    return undefined;
+  }
+
+  const rolePublicKey = getLocalPublicKeyForRole(localAccount, requestedRole);
+  if (rolePublicKey !== publicKey) {
+    return undefined;
+  }
+
+  const privateKey = localAccount.keys[requestedRole]?.toString();
+  if (!privateKey) {
+    return undefined;
+  }
+
+  if (KeysUtils.getPublicKeyFromPrivateKeyString(privateKey) !== publicKey) {
+    return undefined;
+  }
+
+  return privateKey;
+};
+
 const processSignatureRequest = async (
   signatureRequest: SignatureRequest,
   signer: Signer,
@@ -563,6 +614,12 @@ const processSignatureRequest = async (
     const username = connectedPublicKeys.find(
       (c) => c.publicKey === signer.publicKey,
     )?.username;
+    if (!username) {
+      Logger.info(
+        `Refusing multisig signature request ${signatureRequest.id}: targeted public key is not connected`,
+      );
+      return;
+    }
 
     let mk = await MkModule.getMk();
     let openNewWindow = true;
@@ -575,10 +632,25 @@ const processSignatureRequest = async (
       mk,
     );
     const localAccount = localAccounts.find((la) => la.name === username);
-    const key =
-      localAccount?.keys[
-        signatureRequest.keyType.toLowerCase() as KeychainKeyTypesLC
-      ]?.toString()!;
+    if (!localAccount) {
+      Logger.info(
+        `Refusing multisig signature request ${signatureRequest.id}: connected account @${username} is not in local storage`,
+      );
+      return;
+    }
+
+    const key = getConnectedMultisigSigningKey(
+      localAccount,
+      signer.publicKey,
+      signatureRequest.keyType,
+    );
+    if (!key) {
+      Logger.info(
+        `Refusing multisig signature request ${signatureRequest.id}: keyType ${signatureRequest.keyType} does not match connected key ${signer.publicKey}`,
+      );
+      return;
+    }
+
     const decodedTransaction = await decryptRequest(signer, key);
     if (decodedTransaction) {
       const signedTransaction = await requestSignTransactionFromUser(
