@@ -845,8 +845,8 @@ const processKeyAuthorityUpdate = async (
     throw new KeychainError('already_has_authority_error');
   }
 
-  /** Use weight_threshold as default weight */
-  const finalWeight = weight || userAccount[role].weight_threshold;
+  /** Use weight_threshold only when the caller omits a weight. Zero is a real weight. */
+  const finalWeight = weight ?? userAccount[role].weight_threshold;
   updatedAuthority.key_auths.push([authorizedKey, +finalWeight]);
   updatedAuthority.key_auths.sort((a, b) =>
     (a[0] as string).localeCompare(b[0] as string),
