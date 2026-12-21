@@ -6134,6 +6134,10 @@
     "message": "Approve NFT",
     "description": "Evm transaction operation : approve one NFT"
   },
+  "evm_warning_unknown_token_precision": {
+    "message": "Token precision could not be verified. The amount is shown in the token's smallest unit.",
+    "description": "Warning when an ERC20 amount cannot be scaled because decimals are unknown"
+  },
   "evm_warning_unlimited_approval": {
     "message": "This allows $1 to spend an unlimited amount of $2.",
     "description": "Warning when a token approval is unlimited"
