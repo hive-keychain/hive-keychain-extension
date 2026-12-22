@@ -71,6 +71,23 @@ describe('useTransactionHook warning resolution', () => {
     }
   });
 
+  it('renders an in-app confirmation that has no dapp origin', () => {
+    const Harness = () => {
+      const hook = useTransactionHook({} as EvmRequestMessage, {} as EvmRequest);
+      return (
+        <output data-testid="has-recent-duplicate">
+          {String(hook.hasRecentDuplicate)}
+        </output>
+      );
+    };
+
+    jest.mocked(EvmWarningUtils.hasSubmittedRequest).mockClear();
+    render(<Harness />);
+
+    expect(screen.getByTestId('has-recent-duplicate').textContent).toBe('false');
+    expect(EvmWarningUtils.hasSubmittedRequest).not.toHaveBeenCalled();
+  });
+
   it('confirms whitelist warnings with their default label when resolving all', async () => {
     const onConfirm = jest.fn();
     const address = '0x00000000000000000000000000000000000000aa';
