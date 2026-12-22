@@ -208,6 +208,10 @@
     },
     "uuid": "$uuid",
     "ws": "^8.20.1",
+    "css-what": "8.1.0",
+    "parse5": "8.1.1",
+    "websocket-driver": "0.8.3",
+    "semver@7": "7.8.6",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "9.0.7"
     },
