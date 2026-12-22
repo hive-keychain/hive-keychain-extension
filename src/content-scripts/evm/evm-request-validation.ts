@@ -17,6 +17,7 @@ import { EvmRpcUrlUtils } from '@popup/evm/utils/evm-rpc-url.utils';
 import { EvmAddressUtils } from 'src/utils/evm/evm-address.utils';
 import { EvmCallBatchValidationUtils } from 'src/utils/evm/evm-call-batch-validation.utils';
 import { EvmEncryptedMessageUtils } from 'src/utils/evm/evm-encrypted-message.utils';
+import { EvmTypedDataUtils } from 'src/utils/evm/evm-typed-data.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
 
@@ -111,6 +112,19 @@ export const validateRequest = (
   params: any,
 ): boolean => {
   switch (method) {
+    case EvmRequestMethod.ETH_SIGN_DATA_3:
+    case EvmRequestMethod.ETH_SIGN_DATA_4: {
+      const requestParams = assertParamsArray(params);
+      try {
+        EvmTypedDataUtils.parseEip712Message(requestParams[1]);
+      } catch {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid EIP-712 typed data. Bool fields must be JSON booleans.',
+        );
+      }
+      break;
+    }
     case EvmRequestMethod.WALLET_SEND_CALLS:
       EvmCallBatchValidationUtils.validateSendCalls(assertParamsArray(params));
       break;

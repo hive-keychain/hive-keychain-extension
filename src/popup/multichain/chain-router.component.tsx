@@ -36,6 +36,10 @@ type Props = { screen: SignUpScreen };
 const EVM_ONLY_HIVE_PROMOTION_SNOOZE_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const isBackgroundAutolock = (autolock?: Autolock) =>
+  !!autolock &&
+  [AutoLockType.DEVICE_LOCK, AutoLockType.IDLE_LOCK].includes(autolock.type);
+
 const ChainRouter = ({
   message,
   mk,
@@ -68,7 +72,6 @@ const ChainRouter = ({
 
   useEffect(() => {
     PopupUtils.fixPopupOnMacOs();
-    initAutoLock();
     checkIfHasFinishedSignup();
     initMk();
     Promise.all([
@@ -121,6 +124,61 @@ const ChainRouter = ({
     chrome.runtime.onMessage.addListener(onWalletLockStateChanged);
     return () => {
       chrome.runtime.onMessage.removeListener(onWalletLockStateChanged);
+    };
+  }, [setMk]);
+
+  useEffect(() => {
+    let removed = false;
+    let listenerAttached = false;
+
+    const onReceivedAutolockCmd = (message: BackgroundMessage) => {
+      if (message.command === BackgroundCommand.LOCK_APP) {
+        setMk('', false);
+      }
+    };
+
+    const syncAutolockListener = (autolock?: Autolock) => {
+      const shouldListen = isBackgroundAutolock(autolock);
+      if (shouldListen && !listenerAttached) {
+        chrome.runtime.onMessage.addListener(onReceivedAutolockCmd);
+        listenerAttached = true;
+        return;
+      }
+      if (!shouldListen && listenerAttached) {
+        chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
+        listenerAttached = false;
+      }
+    };
+
+    const refreshAutolockListener = async () => {
+      const autolock: Autolock = await LocalStorageUtils.getValueFromLocalStorage(
+        LocalStorageKeyEnum.AUTOLOCK,
+      );
+      if (removed) {
+        return;
+      }
+      syncAutolockListener(autolock);
+    };
+
+    const onAutolockSettingChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[LocalStorageKeyEnum.AUTOLOCK]) {
+        return;
+      }
+      syncAutolockListener(changes[LocalStorageKeyEnum.AUTOLOCK].newValue);
+    };
+
+    void refreshAutolockListener();
+    chrome.storage?.onChanged?.addListener(onAutolockSettingChanged);
+
+    return () => {
+      removed = true;
+      chrome.storage?.onChanged?.removeListener(onAutolockSettingChanged);
+      if (listenerAttached) {
+        chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
+      }
     };
   }, [setMk]);
 
@@ -213,25 +271,6 @@ const ChainRouter = ({
         LocalStorageKeyEnum.HAS_FINISHED_SIGNUP,
       )) || false;
     setHasFinishedSignup(hasFinishedSignup);
-  };
-
-  const initAutoLock = async () => {
-    let autolock: Autolock = await LocalStorageUtils.getValueFromLocalStorage(
-      LocalStorageKeyEnum.AUTOLOCK,
-    );
-    if (
-      autolock &&
-      [AutoLockType.DEVICE_LOCK, AutoLockType.IDLE_LOCK].includes(autolock.type)
-    ) {
-      chrome.runtime.onMessage.addListener(onReceivedAutolockCmd);
-    }
-  };
-
-  const onReceivedAutolockCmd = (message: BackgroundMessage) => {
-    if (message.command === BackgroundCommand.LOCK_APP) {
-      setMk('', false);
-      chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
-    }
   };
 
   const renderChain = () => {

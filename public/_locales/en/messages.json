@@ -1559,6 +1559,10 @@
     "message": "The website $1 would like to sign a message using the $2 key for the account: @$3",
     "description": "Sign message"
   },
+  "dialog_sign_buffer_transaction_warning": {
+    "message": "This request is signing a Hive transaction, not a login message. Approving it can authorize transfers or other operations and may be dangerous.",
+    "description": "Warning shown when a signBuffer request contains a Hive transaction payload"
+  },
   "dialog_recurrence": {
     "message": "Recurrence",
     "description": "When requesting recurrent transfers"
@@ -4926,6 +4930,10 @@
     "message": "See transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Transaction status unknown. Check your account history before sending again.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Network Timeout Error: Please check your connection!",
     "description": "General word"
@@ -5205,6 +5213,10 @@
   "multisig_requested_signer_public_key": {
     "message": "Requested public key",
     "description": "Multisig transaction requested signer"
+  },
+  "multisig_requested_key_type": {
+    "message": "Key type",
+    "description": "Multisig signing key role shown on the confirmation dialog"
   },
   "multisig_key_is_ledger_hint": {
     "message": "Your key uses Ledger. It is not compatible with our version of Multisig",
@@ -6121,6 +6133,10 @@
   "evm_operation_approve_nft": {
     "message": "Approve NFT",
     "description": "Evm transaction operation : approve one NFT"
+  },
+  "evm_warning_unknown_token_precision": {
+    "message": "Token precision could not be verified. The amount is shown in the token's smallest unit.",
+    "description": "Warning when an ERC20 amount cannot be scaled because decimals are unknown"
   },
   "evm_warning_unlimited_approval": {
     "message": "This allows $1 to spend an unlimited amount of $2.",

@@ -6,6 +6,7 @@ import {
 import { EvmTransactionVerificationInformation } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EvmAccountPublic } from '@popup/evm/interfaces/wallet.interface';
 import { EvmTokenLogo } from '@popup/evm/pages/home/evm-token-logo/evm-token-logo.component';
+import { EvmFormatUtils } from '@popup/evm/utils/evm-format.utils';
 import { EvmTokensUtils } from '@popup/evm/utils/evm-tokens.utils';
 import { EvmInputDisplayType } from '@popup/evm/utils/evm-transaction-parser.utils';
 import { EvmWalletUtils } from '@popup/evm/utils/wallet.utils';
@@ -21,6 +22,36 @@ export function erc20LikeDecimals(usedToken: EvmSmartContractInfo): number {
     ? (usedToken as EvmSmartContractInfoErc20).decimals
     : 18;
 }
+
+export const isUnknownErc20Precision = (
+  usedToken: EvmSmartContractInfo,
+): boolean =>
+  usedToken.type === EVMSmartContractType.ERC20 &&
+  !!(usedToken as EvmSmartContractInfoErc20).decimalsUnknown;
+
+const formatErc20BalanceDisplay = (
+  argumentValue: unknown,
+  usedToken: EvmSmartContractInfo,
+) => {
+  if (isUnknownErc20Precision(usedToken)) {
+    const formattedRawAmount = EvmFormatUtils.formatTokenBalance(
+      argumentValue!.toString(),
+      0,
+    );
+    return usedToken.symbol
+      ? `${formattedRawAmount} ${usedToken.symbol}`
+      : formattedRawAmount;
+  }
+
+  const decimals = erc20LikeDecimals(usedToken);
+  return `${FormatUtils.withCommas(
+    new Decimal(argumentValue!.toString())
+      .div(new Decimal(10).pow(decimals ?? 18))
+      .toNumber(),
+    decimals ?? 18,
+    true,
+  )}  ${usedToken?.symbol}`;
+};
 
 /** Fallback path: values from `parseData` / heuristic parsing. */
 export async function formatFallbackParsedInputValue(
@@ -71,14 +102,7 @@ export async function formatFallbackParsedInputValue(
       );
     }
     case EvmInputDisplayType.BALANCE: {
-      const decimals = erc20LikeDecimals(usedToken);
-      return `${FormatUtils.withCommas(
-        new Decimal(input.value!.toString())
-          .div(new Decimal(10).pow(decimals ?? 18))
-          .toNumber(),
-        decimals ?? 18,
-        true,
-      )} ${usedToken?.symbol}`;
+      return formatErc20BalanceDisplay(input.value, usedToken);
     }
     case EvmInputDisplayType.UINT256:
     case EvmInputDisplayType.NUMBER:
@@ -132,14 +156,7 @@ export async function formatDecodedArgumentDisplayValue(
       if (argumentValue == null) {
         return '—';
       }
-      const decimals = erc20LikeDecimals(usedToken);
-      return `${FormatUtils.withCommas(
-        new Decimal(argumentValue!.toString())
-          .div(new Decimal(10).pow(decimals ?? 18))
-          .toNumber(),
-        decimals ?? 18,
-        true,
-      )}  ${usedToken?.symbol}`;
+      return formatErc20BalanceDisplay(argumentValue, usedToken);
     }
     case EvmInputDisplayType.UINT256:
       if (argumentValue == null) {

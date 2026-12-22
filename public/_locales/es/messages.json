@@ -4750,6 +4750,10 @@
     "message": "Ver transacción",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Se desconoce el estado de la transacción. Revisa el historial de tu cuenta antes de volver a enviarla.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Error de tiempo de espera de la red: ¡Por favor, compruebe su conexión!",
     "description": "General word"

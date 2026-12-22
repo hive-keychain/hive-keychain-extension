@@ -2,6 +2,7 @@ import {
   KeychainKeyTypes,
   KeychainRequest,
   KeychainRequestTypes,
+  RequestSignBuffer,
 } from '@interfaces/keychain.interface';
 import { NoConfirm } from '@interfaces/no-confirm.interface';
 import { Rpc } from '@interfaces/rpc.interface';
@@ -13,6 +14,7 @@ import {
   isWhitelisted,
   removeFromWhitelist,
 } from 'src/utils/preferences.utils';
+import { SignBufferMessageUtils } from 'src/utils/sign-buffer-message.utils';
 
 describe('preferences.utils tests:\n', () => {
   afterEach(() => {
@@ -146,6 +148,57 @@ describe('preferences.utils tests:\n', () => {
       } as NoConfirm;
       const result = isWhitelisted(arr, data, domain, current_rpc);
       expect(result).toBe(false);
+    });
+    test('keeps posting signBuffer whitelisted for a login message', () => {
+      const data = {
+        type: KeychainRequestTypes.signBuffer,
+        username: userData.one.username,
+        method: KeychainKeyTypes.posting,
+        message: 'login-challenge',
+      } as RequestSignBuffer;
+      const domain = 'domain';
+      const current_rpc = { uri: 'https://api.hive.blog', testnet: false } as Rpc;
+      const arr = {
+        'keychain.tests': { domain: { signBuffer: true } },
+      } as NoConfirm;
+      expect(isWhitelisted(arr, data, domain, current_rpc)).toBe(true);
+    });
+    test('ignores posting signBuffer whitelist when the message is a Hive transaction', () => {
+      const operations = require('@hiveio/hive-js/lib/auth/serializer/src/operations');
+      const transaction = {
+        ref_block_num: 1,
+        ref_block_prefix: 2,
+        expiration: '2026-12-21T12:00:00',
+        operations: [
+          [
+            'vote',
+            {
+              voter: 'alice',
+              author: 'bob',
+              permlink: 'post',
+              weight: 10000,
+            },
+          ],
+        ],
+        extensions: [],
+      };
+      const data = {
+        type: KeychainRequestTypes.signBuffer,
+        username: userData.one.username,
+        method: KeychainKeyTypes.posting,
+        message: JSON.stringify(
+          Buffer.concat([
+            Buffer.from(SignBufferMessageUtils.HIVE_MAINNET_CHAIN_ID, 'hex'),
+            operations.transaction.toBuffer(transaction),
+          ]),
+        ),
+      } as RequestSignBuffer;
+      const domain = 'domain';
+      const current_rpc = { uri: 'https://api.hive.blog', testnet: false } as Rpc;
+      const arr = {
+        'keychain.tests': { domain: { signBuffer: true } },
+      } as NoConfirm;
+      expect(isWhitelisted(arr, data, domain, current_rpc)).toBe(false);
     });
   });
 

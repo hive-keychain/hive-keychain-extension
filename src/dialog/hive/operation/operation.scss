@@ -46,6 +46,21 @@
       background: var(--card-background);
       border-radius: 20px;
       border: 1px solid var(--card-border);
+      .sign-buffer-decoded-transaction {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        row-gap: 8px;
+        .label {
+          @include poppins500(14px);
+        }
+        pre {
+          margin: 0;
+          white-space: pre-wrap;
+          word-wrap: anywhere;
+          user-select: text;
+        }
+      }
       .field {
         display: flex;
         justify-content: space-between;

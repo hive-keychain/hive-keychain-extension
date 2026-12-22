@@ -4750,6 +4750,10 @@
     "message": "Ver transação",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "O estado da transação é desconhecido. Verifique o histórico da sua conta antes de enviar novamente.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Erro de tempo esgotado na rede: Por favor, verifique sua conexão!",
     "description": "General word"

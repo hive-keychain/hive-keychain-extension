@@ -4780,6 +4780,10 @@
     "message": "See transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "交易状态未知。请先查看账户交易记录，再决定是否重新发送。",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "网络超时错误：请检查您的网络连接！",
     "description": "General word"
