@@ -88,7 +88,8 @@ export const useTransactionHook = (
 
   useEffect(() => {
     setHasRecentDuplicate(false);
-    if (request.method !== EvmRequestMethod.SEND_TRANSACTION) return;
+    const origin = data?.dappInfo?.origin;
+    if (request?.method !== EvmRequestMethod.SEND_TRANSACTION || !origin) return;
 
     let latestCheck = 0;
     const refreshDuplicateNotice = async () => {
@@ -96,7 +97,7 @@ export const useTransactionHook = (
       try {
         const hasDuplicate = await EvmWarningUtils.hasSubmittedRequest(
           request,
-          data.dappInfo.origin,
+          origin,
         );
         if (check === latestCheck) setHasRecentDuplicate(hasDuplicate);
       } catch {
@@ -119,7 +120,7 @@ export const useTransactionHook = (
       latestCheck++;
       storageChanges?.removeListener(onStorageChanged);
     };
-  }, [request, data.dappInfo.origin]);
+  }, [request, data?.dappInfo?.origin]);
 
   const closePopup = () => {
     setWarningsPopupOpened(false);
