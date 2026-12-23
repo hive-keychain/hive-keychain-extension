@@ -7,6 +7,7 @@ import { setHasFinishedSignup } from '@popup/multichain/actions/has-finished-sig
 import { navigateToPaidHiveAccountCreation } from '@popup/multichain/actions/hive-promotion.actions';
 import { resetMessage } from '@popup/multichain/actions/message.actions';
 import { setMk } from '@popup/multichain/actions/mk.actions';
+import { clearDecryptedWalletState } from '@popup/multichain/actions/reset-keychain.actions';
 import { closeModal, openModal } from '@popup/multichain/actions/modal.actions';
 import { ModalProperties } from '@popup/multichain/interfaces/modal.interface';
 import { EvmOnlyHivePromotionPopupComponent } from '@popup/multichain/pages/evm-only-hive-promotion-popup/evm-only-hive-promotion-popup.component';
@@ -44,6 +45,7 @@ const ChainRouter = ({
   message,
   mk,
   setMk,
+  clearDecryptedWalletState,
   setIsLedgerSupported,
   setEvmStatus,
   hasFinishedSignup,
@@ -134,6 +136,7 @@ const ChainRouter = ({
     const onReceivedAutolockCmd = (message: BackgroundMessage) => {
       if (message.command === BackgroundCommand.LOCK_APP) {
         setMk('', false);
+        clearDecryptedWalletState();
       }
     };
 
@@ -180,7 +183,7 @@ const ChainRouter = ({
         chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
       }
     };
-  }, [setMk]);
+  }, [clearDecryptedWalletState, setMk]);
 
   useEffect(() => {
     if (
@@ -320,6 +323,7 @@ const connector = connect(mapStateToProps, {
   setIsLedgerSupported,
   setEvmStatus,
   setMk,
+  clearDecryptedWalletState,
   setHasFinishedSignup,
   resetMessage,
   openModal,

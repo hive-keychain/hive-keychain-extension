@@ -4,6 +4,8 @@ import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { Provider } from 'react-redux';
+import { EvmAccountSource } from '@popup/evm/interfaces/wallet.interface';
+import { keys } from 'src/__tests__/utils-for-testing/data/keys';
 import { localAccounts } from 'src/__tests__/utils-for-testing/data/local-accounts';
 import mk from 'src/__tests__/utils-for-testing/data/mk';
 import {
@@ -278,6 +280,80 @@ describe('ChainRouter startup', () => {
         hasFinishedSignup: true,
       },
     });
+
+  it('drops decrypted accounts from the store when autolock locks the window', async () => {
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key) => {
+        if (key === LocalStorageKeyEnum.HAS_FINISHED_SIGNUP) return true;
+        if (key === LocalStorageKeyEnum.KEYLESS_KEYCHAIN_ENABLED) return false;
+        if (key === LocalStorageKeyEnum.AUTOLOCK) {
+          return { type: AutoLockType.DEVICE_LOCK, mn: 1 };
+        }
+        return undefined;
+      });
+    jest.spyOn(VaultUtils, 'saveValueInVault').mockResolvedValue(true);
+    jest
+      .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettingsAfterUnlock')
+      .mockResolvedValue(undefined);
+    const evmAccount = {
+      id: 0,
+      path: "m/44'/60'/0'/0/0",
+      seedId: 1,
+      source: EvmAccountSource.SEED,
+      wallet: {
+        address: '0x1234567890123456789012345678901234567890',
+        privateKey: '0xabc',
+      },
+    };
+    const { queryByTestId, store } = customRender(
+      <ChainRouterComponent screen={undefined as any} />,
+      {
+        initialState: {
+          ...initialEmptyStateStore,
+          mk: 'mk',
+          hasFinishedSignup: true,
+          hive: {
+            ...initialEmptyStateStore.hive,
+            accounts: [localAccounts.user1],
+            activeAccount: {
+              ...initialEmptyStateStore.hive.activeAccount,
+              name: localAccounts.user1.name,
+              keys: keys.keysUser1,
+            },
+          },
+          evm: {
+            ...initialEmptyStateStore.evm,
+            accounts: [evmAccount as any],
+            activeAccount: {
+              ...initialEmptyStateStore.evm.activeAccount,
+              address: evmAccount.wallet.address,
+              wallet: evmAccount.wallet as any,
+            },
+          },
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+      expect(getMessageListeners().length).toBeGreaterThanOrEqual(2);
+    });
+
+    await act(async () => {
+      getMessageListeners()[1]({ command: BackgroundCommand.LOCK_APP });
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('');
+      expect(queryByTestId('sign-in-page')).not.toBeNull();
+    });
+    expect(store.getState().hasFinishedSignup).toBe(true);
+    expect(store.getState().hive.accounts).toEqual([]);
+    expect(store.getState().hive.activeAccount.keys).toEqual({});
+    expect(store.getState().evm.accounts).toEqual([]);
+    expect(store.getState().evm.activeAccount.wallet).toEqual({});
+  });
 
   it('locks again after the same window is unlocked', async () => {
     jest
