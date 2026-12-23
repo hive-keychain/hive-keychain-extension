@@ -21,7 +21,11 @@ const swap: HiveDexTokenBalance = {
   delegatedIn: '0',
   delegatedOut: '0',
 };
-const bubble: HiveDexTokenBalance = { ...swap, symbol: 'BUBBLE' };
+const bubble: HiveDexTokenBalance = {
+  ...swap,
+  symbol: 'BUBBLE',
+  icon: 'https://hivebubbles.fun/token.png',
+};
 
 describe('hive-dex-tokens.component tests:\n', () => {
   let getTokenBalances: jest.SpyInstance;
@@ -69,6 +73,18 @@ describe('hive-dex-tokens.component tests:\n', () => {
     expect(panel).toHaveTextContent('@hive-swap.com');
     expect(panel).toHaveTextContent('3.000');
     expect(within(panel).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('shows the logo of each token, or its initials without one', async () => {
+    await openHiveDexTab();
+    const bubbleRow = await screen.findByTestId('hive-dex-token-BUBBLE');
+    expect(bubbleRow.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://images.ecency.com/0x0/https://hivebubbles.fun/token.png',
+    );
+    const swapRow = screen.getByTestId('hive-dex-token-SWAP');
+    expect(swapRow.querySelector('img')).toBeNull();
+    expect(swapRow).toHaveTextContent('SWSWAP');
   });
 
   it('filters the tokens by symbol', async () => {

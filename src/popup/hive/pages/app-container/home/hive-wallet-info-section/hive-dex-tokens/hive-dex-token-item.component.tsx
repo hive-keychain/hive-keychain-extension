@@ -1,15 +1,14 @@
 import { HiveDexTokenBalance } from '@interfaces/hive-dex.interface';
+import { EvmTokenLogo } from '@popup/evm/pages/home/evm-token-logo/evm-token-logo.component';
 import { HiveDexUtils } from '@popup/hive/utils/hive-dex.utils';
 import { RootState } from '@popup/multichain/store';
-import ImageUtils from 'hive-keychain-commons/lib/utils/images.utils';
 import React, { useState } from 'react';
 import { ConnectedProps, connect } from 'react-redux';
-import { SVGIcons } from 'src/common-ui/icons.enum';
-import { PreloadedImage } from 'src/common-ui/preloaded-image/preloaded-image.component';
 import { Separator } from 'src/common-ui/separator/separator.component';
 import { WalletTokenDetailPanel } from 'src/common-ui/wallet-token-detail-panel/wallet-token-detail-panel.component';
 import { WalletTokenHoldings } from 'src/common-ui/wallet-token-holdings/wallet-token-holdings.component';
 import { WalletTokenHoldingsUtils } from 'src/common-ui/wallet-token-holdings/wallet-token-holdings.utils';
+import Config from 'src/config';
 import FormatUtils from 'src/utils/format.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
 
@@ -52,12 +51,12 @@ const HiveDexTokenItem = ({ token, hive }: PropsFromRedux & Props) => {
   ];
 
   const tokenIcon = (
-    <PreloadedImage
-      src={token.icon ? ImageUtils.getImmutableImage(token.icon) : ''}
-      className="currency-icon"
-      addBackground
-      symbol={token.symbol}
-      useDefaultSVG={SVGIcons.HIVE_DEX}
+    <EvmTokenLogo
+      tokenInfo={{
+        symbol: token.symbol,
+        name: token.name,
+        logo: token.icon ? `${Config.hiveDex.imageProxy}${token.icon}` : '',
+      }}
     />
   );
 

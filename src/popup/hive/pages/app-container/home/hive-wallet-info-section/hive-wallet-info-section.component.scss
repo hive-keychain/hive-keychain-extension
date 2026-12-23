@@ -107,11 +107,11 @@
       cursor: pointer;
       @include poppins500(13px);
 
-      &:not(.active) .svg-icon {
+      &:not(.active) {
         opacity: 0.6;
       }
-      &:not(.active):hover .svg-icon,
-      &:focus-visible .svg-icon {
+      &:not(.active):hover,
+      &:focus-visible {
         opacity: 1;
       }
     }

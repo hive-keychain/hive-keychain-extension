@@ -36,12 +36,12 @@ enum LayerTwoTab {
 }
 
 const LAYER_TWO_TABS = [
+  { tab: LayerTwoTab.HIVE_DEX, label: 'HiveDEX', icon: SVGIcons.HIVE_DEX },
   {
     tab: LayerTwoTab.HIVE_ENGINE,
     label: 'Hive Engine',
     icon: SVGIcons.HIVE_ENGINE,
   },
-  { tab: LayerTwoTab.HIVE_DEX, label: 'HiveDEX', icon: SVGIcons.HIVE_DEX },
 ];
 
 interface WalletSectionRefsProps {
@@ -223,7 +223,7 @@ const WalletInfoSection = ({
                 className={`layer-two-tab ${activeTab === tab ? 'active' : ''}`}
                 onClick={() => setActiveTab(tab)}>
                 <SVGIcon icon={icon} />
-                {activeTab === tab && <span>{label}</span>}
+                {(activeTab === tab || !showSearchHE) && <span>{label}</span>}
               </button>
             ))}
           </div>

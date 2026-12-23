@@ -13,6 +13,8 @@ const Config = {
       'https://rpc.herman-german.com',
     ],
     timeoutMs: 5000,
+    // images.hive.blog refuses images that are not used in a Hive post.
+    imageProxy: 'https://images.ecency.com/0x0/',
   },
   claims: {
     FREQUENCY: +(process.env.DEV_CLAIM_FREQUENCY || 10),
