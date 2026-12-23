@@ -223,6 +223,74 @@ describe('EvmSpendingPermissionUtils', () => {
     ]);
   });
 
+  it('classifies Permit2 single and batch signature transfers', () => {
+    const single = EvmSpendingPermissionUtils.classifyTypedData({
+      primaryType: 'PermitTransferFrom',
+      message: {
+        permitted: {
+          token: TOKEN,
+          amount: MAX_UINT256.toString(),
+        },
+        spender: SPENDER,
+        nonce: '0',
+        deadline: '2',
+      },
+    });
+    const batch = EvmSpendingPermissionUtils.classifyTypedData({
+      primaryType: 'PermitBatchTransferFrom',
+      message: {
+        permitted: [
+          { token: TOKEN, amount: '10' },
+          { token: SECOND_TOKEN, amount: MAX_UINT256.toString() },
+        ],
+        spender: SPENDER,
+        nonce: '0',
+        deadline: '2',
+      },
+    });
+    const witnessBatch = EvmSpendingPermissionUtils.classifyTypedData({
+      primaryType: 'PermitBatchWitnessTransferFrom',
+      message: {
+        permitted: [
+          { token: TOKEN, amount: MAX_UINT256.toString() },
+        ],
+        spender: SPENDER,
+        nonce: '0',
+        deadline: '2',
+        witness: { note: 'batch' },
+      },
+    });
+
+    expect(single?.operationNameKey).toBe('evm_operation_unlimited_approval');
+    expect(single?.entries).toHaveLength(1);
+    expect(batch?.operationNameKey).toBe('evm_operation_unlimited_approval');
+    expect(batch?.entries).toEqual([
+      expect.objectContaining({
+        tokenAddress: TOKEN,
+        spender: SPENDER,
+        unlimited: false,
+        requiresWarning: false,
+      }),
+      expect.objectContaining({
+        tokenAddress: SECOND_TOKEN,
+        spender: SPENDER,
+        unlimited: true,
+        requiresWarning: true,
+      }),
+    ]);
+    expect(witnessBatch?.operationNameKey).toBe(
+      'evm_operation_unlimited_approval',
+    );
+    expect(witnessBatch?.entries[0]).toEqual(
+      expect.objectContaining({
+        tokenAddress: TOKEN,
+        spender: SPENDER,
+        unlimited: true,
+        requiresWarning: true,
+      }),
+    );
+  });
+
   it('ignores typed data that is not a permit', () => {
     expect(
       EvmSpendingPermissionUtils.classifyTypedData({
