@@ -381,6 +381,26 @@ describe('evm-addresses.utils tests:\n', () => {
       }
     });
 
+    it('rejects a prefix lookalike of a local account', async () => {
+      mockNoWhitelistedAddresses();
+      const prefixLookalike =
+        '0x1111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+      const result = await EvmAddressesUtils.validateTransferRecipient(
+        prefixLookalike,
+        '1',
+        localAccounts,
+      );
+
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.messageKey).toBe(
+          'evm_transaction_receiver_potential_spoofing_local_accounts',
+        );
+        expect(result.messageParams).toEqual(['Active wallet']);
+      }
+    });
+
     it('accepts a distinct valid recipient', async () => {
       mockNoWhitelistedAddresses();
       const safeRecipient = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
