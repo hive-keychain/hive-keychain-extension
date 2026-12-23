@@ -2,6 +2,8 @@ import { MultisigModule } from '@background/multisig.module';
 import BgdAccountsUtils from '@background/utils/accounts.utils';
 import MkModule from '@background/mk.module';
 import { MultisigUtils } from '@popup/hive/utils/multisig.utils';
+import { BackgroundCommand } from '@reference-data/background-message-key.enum';
+import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
 import { KeychainKeyTypes } from 'hive-keychain-commons';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
@@ -184,6 +186,118 @@ describe('multisig.module', () => {
         'enc',
         userData.one.nonEncryptKeys.posting,
       );
+    });
+
+    it('keeps the other connected key after disconnecting one key', async () => {
+      const bothKeysConfig = {
+        [userData.one.username]: {
+          isEnabled: true,
+          active: {
+            isEnabled: true,
+            publicKey: userData.one.encryptKeys.active,
+            message: 'connected-active',
+          },
+          posting: {
+            isEnabled: true,
+            publicKey: userData.one.encryptKeys.posting,
+            message: 'connected-posting',
+          },
+        },
+      };
+      jest
+        .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+        .mockResolvedValue(bothKeysConfig as any);
+      const listeners: Array<
+        (
+          message: unknown,
+          sender: chrome.runtime.MessageSender,
+        ) => void
+      > = [];
+      const addListenerSpy = jest
+        .spyOn(chrome.runtime.onMessage, 'addListener')
+        .mockImplementation((listener) => {
+          listeners.push(listener as (typeof listeners)[number]);
+        });
+      const senderSpy = jest
+        .spyOn(RuntimeMessageSenderUtils, 'isInternalExtensionSender')
+        .mockReturnValue(true);
+
+      try {
+        await MultisigModule.start();
+        await socketListeners.connect();
+
+        const sender = {
+          id: 'extension-id',
+          url: 'chrome-extension://extension-id/popup.html',
+        } as chrome.runtime.MessageSender;
+        for (const listener of listeners) {
+          listener(
+            {
+              command: BackgroundCommand.MULTISIG_REFRESH_CONNECTIONS,
+              value: {
+                account: userData.one.username,
+                connect: false,
+                publicKey: userData.one.encryptKeys.posting,
+              },
+            },
+            sender,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(mockSocket.emit).toHaveBeenCalledWith(
+          'signer_disconnect',
+          userData.one.encryptKeys.posting,
+        );
+
+        jest.spyOn(MkModule, 'getMk').mockResolvedValue('mk');
+        jest
+          .spyOn(BgdAccountsUtils, 'getAccountsFromLocalStorage')
+          .mockResolvedValue([
+            {
+              name: userData.one.username,
+              keys: {
+                active: userData.one.nonEncryptKeys.active,
+                activePubkey: userData.one.encryptKeys.active,
+                posting: userData.one.nonEncryptKeys.posting,
+                postingPubkey: userData.one.encryptKeys.posting,
+              },
+            },
+          ] as any);
+        (MultisigUtils.decodeTransaction as jest.Mock).mockResolvedValue(null);
+
+        await MultisigModule.processSignatureRequest(
+          {
+            id: 13,
+            keyType: KeychainKeyTypes.active,
+          } as any,
+          {
+            id: 1,
+            publicKey: userData.one.encryptKeys.active,
+            encryptedTransaction: 'enc-active',
+          } as any,
+        );
+        expect(MultisigUtils.decodeTransaction).toHaveBeenCalledWith(
+          'enc-active',
+          userData.one.nonEncryptKeys.active,
+        );
+
+        (MultisigUtils.decodeTransaction as jest.Mock).mockClear();
+        await MultisigModule.processSignatureRequest(
+          {
+            id: 14,
+            keyType: KeychainKeyTypes.posting,
+          } as any,
+          {
+            id: 2,
+            publicKey: userData.one.encryptKeys.posting,
+            encryptedTransaction: 'enc-posting',
+          } as any,
+        );
+        expect(MultisigUtils.decodeTransaction).not.toHaveBeenCalled();
+      } finally {
+        addListenerSpy.mockRestore();
+        senderSpy.mockRestore();
+      }
     });
 
     it('refuses an Active keyType request that targets the connected posting key', async () => {
