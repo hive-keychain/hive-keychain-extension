@@ -4952,6 +4952,14 @@
     "message": "Vous n’avez aucun token Hive Engine. Vous pouvez en acheter via notre fonctionnalité de swap.",
     "description": "When no token available"
   },
+  "html_hivedex_tokens_none_available": {
+    "message": "Vous n’avez aucun token HiveDEX.",
+    "description": "When no HiveDEX token available"
+  },
+  "html_hivedex_tokens_error": {
+    "message": "Impossible de charger les soldes HiveDEX. Veuillez réessayer plus tard.",
+    "description": "When no HiveDEX node replied"
+  },
   "html_tokens_issuer": {
     "message": "Émetteur",
     "description": "Token issuer"

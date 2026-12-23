@@ -80,6 +80,7 @@ export enum SVGIcons {
   GOVERNANCE_PROPOSAL_UPVOTE = 'governance/proposal/upvote',
 
   HIVE_ENGINE = 'wallet/hive-engine',
+  HIVE_DEX = 'wallet/hive-dex',
   WALLET_SETTINGS = 'wallet/settings',
   WALLET_SEARCH = 'wallet/search',
   WALLET_ADD = 'wallet/add',

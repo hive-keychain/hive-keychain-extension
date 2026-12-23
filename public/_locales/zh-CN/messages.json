@@ -4952,6 +4952,14 @@
     "message": "您没有任何 Hive Engine Token。您可以通过兑换功能购买。",
     "description": "When no token available"
   },
+  "html_hivedex_tokens_none_available": {
+    "message": "您没有任何 HiveDEX Token。",
+    "description": "When no HiveDEX token available"
+  },
+  "html_hivedex_tokens_error": {
+    "message": "无法加载 HiveDEX 余额。请稍后再试。",
+    "description": "When no HiveDEX node replied"
+  },
   "html_tokens_issuer": {
     "message": "Issuer",
     "description": "Token issuer"
