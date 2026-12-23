@@ -6,6 +6,14 @@ const Config = {
     rpc: 'https://api.hive-engine.com/rpc',
     maxSpread: 100,
   } as HiveEngineConfig,
+  hiveDex: {
+    rpcs: [
+      'https://rpc.hive-swap.com',
+      'https://swap.atexoras.com:8443',
+      'https://rpc.herman-german.com',
+    ],
+    timeoutMs: 5000,
+  },
   claims: {
     FREQUENCY: +(process.env.DEV_CLAIM_FREQUENCY || 10),
     freeAccount: {
