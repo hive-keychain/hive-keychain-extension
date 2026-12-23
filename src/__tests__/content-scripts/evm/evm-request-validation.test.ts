@@ -601,6 +601,69 @@ describe('evm-request-validation tests:\n', () => {
     });
   });
 
+  it('accepts personal_sign with valid even-length hex data', () => {
+    expect(
+      validateEvmRequest({
+        request_id: 1,
+        method: EvmRequestMethod.PERSONAL_SIGN,
+        params: [encodeText('Hello'), validEvmAddress],
+      }),
+    ).toEqual({
+      request_id: 1,
+      method: EvmRequestMethod.PERSONAL_SIGN,
+      params: [encodeText('Hello'), validEvmAddress],
+    });
+  });
+
+  it('accepts personal_sign with empty hex data', () => {
+    expect(
+      validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+        '0x',
+        validEvmAddress,
+      ]),
+    ).toBe(true);
+  });
+
+  it('accepts personal_sign with a plain-text message', () => {
+    expect(
+      validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+        'Hello',
+        validEvmAddress,
+      ]),
+    ).toBe(true);
+  });
+
+  it('rejects personal_sign when a 0x message is not valid hex', () => {
+    expect(
+      getThrownError(() =>
+        validateEvmRequest({
+          request_id: 1,
+          method: EvmRequestMethod.PERSONAL_SIGN,
+          params: ['0x48656c6c6f please approve', validEvmAddress],
+        }),
+      ),
+    ).toMatchObject({
+      code: -32602,
+      message:
+        'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
+    });
+  });
+
+  it('rejects personal_sign when a 0x message has odd-length hex', () => {
+    expect(
+      getThrownError(() =>
+        validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+          '0x0',
+          validEvmAddress,
+        ]),
+      ),
+    ).toMatchObject({
+      code: -32602,
+      message:
+        'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
+    });
+  });
+
   it('rejects eth_getEncryptionPublicKey with missing account address', () => {
     expect(
       getThrownError(() =>

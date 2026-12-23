@@ -22,6 +22,7 @@ import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
 
 const EVM_CHAIN_ID_REGEX = /^0x[1-9a-fA-F][0-9a-fA-F]*$/;
+const EVM_HEX_DATA_REGEX = /^0x([0-9a-fA-F]{2})*$/;
 
 const getProviderRpcError = (
   error: keyof typeof ProviderRpcErrorList,
@@ -331,6 +332,25 @@ export const validateRequest = (
         throw getProviderRpcError(
           'invalidMethodParams',
           'Invalid parameter. Icon URLs must use public HTTPS URLs.',
+        );
+      }
+      break;
+    }
+    case EvmRequestMethod.PERSONAL_SIGN: {
+      const requestParams = assertParamsArray(params);
+      const message = requestParams[0];
+
+      if (typeof message !== 'string') {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid parameter. Missing personal_sign message.',
+        );
+      }
+
+      if (message.startsWith('0x') && !EVM_HEX_DATA_REGEX.test(message)) {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
         );
       }
       break;
