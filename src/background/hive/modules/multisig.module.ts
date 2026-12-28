@@ -419,7 +419,7 @@ const disconnectFromBackend = async (
     `Trying to disconnect @${accountName} (${publicKey}) from backend`,
   );
   connectedPublicKeys = connectedPublicKeys.filter(
-    (pk) => pk.username === accountName && pk.publicKey === publicKey,
+    (pk) => !(pk.username === accountName && pk.publicKey === publicKey),
   );
   socket.emit(SocketMessageCommand.SIGNER_DISCONNECT, publicKey);
 };

@@ -83,6 +83,9 @@ export const loadActiveAccount =
       const extendedAccount = await AccountUtils.getExtendedAccount(
         account.name,
       );
+      if (!extendedAccount) {
+        return;
+      }
       dispatch({
         type: HiveActionType.SET_ACTIVE_ACCOUNT,
         payload: {

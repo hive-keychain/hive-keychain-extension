@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { HiveEngineUtils } from '@popup/hive/utils/hive-engine.utils';
 import { HiveInternalMarketUtils } from '@popup/hive/utils/hive-internal-market.utils';
 import { VestingRoutesUtils } from '@popup/hive/utils/vesting-routes.utils';
@@ -264,5 +264,44 @@ describe('home.component unmount behavior', () => {
     });
 
     expect(hasUnmountedStateUpdateWarning(consoleError)).toBe(false);
+  });
+
+  it('does not compute the account value when the chain account is missing', () => {
+    jest.spyOn(SurveyUtils, 'getSurvey').mockResolvedValue(undefined as any);
+    jest.spyOn(HiveEngineUtils, 'loadHiddenTokensList').mockResolvedValue([]);
+    jest.spyOn(AccountUtils, 'getExtendedAccounts').mockResolvedValue([]);
+    jest
+      .spyOn(VestingRoutesUtils, 'getWrongVestingRoutes')
+      .mockResolvedValue([] as any);
+    jest.spyOn(GovernanceUtils, 'getGovernanceReminderList').mockResolvedValue([]);
+    jest
+      .spyOn(HiveInternalMarketUtils, 'getHiveInternalMarketOrders')
+      .mockResolvedValue({ hive: 0, hbd: 0 } as any);
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockResolvedValue(undefined);
+    jest.spyOn(VersionLogUtils, 'getLastVersion').mockResolvedValue(undefined as any);
+    const getAccountValue = jest.spyOn(AccountUtils, 'getAccountValue');
+
+    const stateWithMissingAccount = {
+      ...initialStateForHome,
+      hive: {
+        ...initialStateForHome.hive,
+        activeAccount: {
+          ...initialStateForHome.hive.activeAccount,
+          account: undefined,
+        },
+      },
+    };
+
+    expect(() =>
+      customRender(<HiveHomeComponent />, {
+        initialState: stateWithMissingAccount as any,
+      }),
+    ).not.toThrow();
+    expect(getAccountValue).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId('estimated-account-value-section'),
+    ).not.toBeInTheDocument();
   });
 });

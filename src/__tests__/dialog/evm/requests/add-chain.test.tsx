@@ -244,6 +244,15 @@ describe('AddChain', () => {
       expect(screen.getByText('evm_update_chain')).toBeInTheDocument();
     });
 
+    expect(mockTransactionHook.setFields).toHaveBeenCalledWith({
+      otherFields: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://rpc.example.com',
+        }),
+      ]),
+    });
+
     fireEvent.click(screen.getByTestId('dialog-confirm'));
 
     await waitFor(() => {
@@ -416,9 +425,50 @@ describe('AddChain', () => {
           name: 'evm_chain_symbol',
           value: 'CAN',
         }),
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://rpc.example.com',
+        }),
       ]),
     });
     expect(mockCustomEvmChainForm).not.toHaveBeenCalled();
+  });
+
+  it('shows only validated dapp RPCs when updating an existing chain', async () => {
+    jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue([chain]);
+    jest
+      .spyOn(EvmRpcUtils, 'filterValidRpcsForChainId')
+      .mockResolvedValue(['https://validated.rpc']);
+    const requestWithMixedRpcs = {
+      ...request,
+      params: [
+        {
+          ...request.params[0],
+          rpcUrls: ['https://validated.rpc', 'https://invalid.rpc'],
+        },
+      ],
+    } as any;
+
+    render(
+      <AddChain
+        request={requestWithMixedRpcs}
+        data={data}
+        afterCancel={jest.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('evm_update_chain')).toBeInTheDocument();
+    });
+
+    expect(mockTransactionHook.setFields).toHaveBeenCalledWith({
+      otherFields: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://validated.rpc',
+        }),
+      ]),
+    });
   });
 
   it('registers local addresses after a default chain is approved', async () => {

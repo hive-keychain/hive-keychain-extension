@@ -216,11 +216,13 @@ export const AddChain = (props: Props) => {
       value: displayChain?.mainToken ?? nativeCurrencySymbol,
       type: EvmInputDisplayType.STRING,
     });
+    const displayedRpcUrls = getUniqueRpcUrls([
+      ...(displayChain?.rpcs.map((rpc) => rpc.url) ?? validDappRpcUrls),
+      ...validDappRpcUrls,
+    ]);
     fields.otherFields.push({
       name: 'evm_chain_rpcs',
-      value: (displayChain?.rpcs ?? getRpcs(validDappRpcUrls))
-        .map((rpc) => rpc.url)
-        .join(', '),
+      value: displayedRpcUrls.join(', '),
       type: EvmInputDisplayType.LONG_TEXT,
     });
 

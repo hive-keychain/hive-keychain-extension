@@ -2,6 +2,7 @@ import { Screen } from '@interfaces/screen.interface';
 import { setErrorMessage } from '@popup/multichain/actions/message.actions';
 import { forgetMk } from '@popup/multichain/actions/mk.actions';
 import { resetNav } from '@popup/multichain/actions/navigation.actions';
+import { clearDecryptedWalletState } from '@popup/multichain/actions/reset-keychain.actions';
 import { RootState } from '@popup/multichain/store';
 import React from 'react';
 import { connect, ConnectedProps } from 'react-redux';
@@ -12,6 +13,7 @@ import { getSettingsMainPageMenuItems } from 'src/popup/multichain/pages/setting
 const SettingsMainPage = ({
   evmAccountsCount,
   forgetMk,
+  clearDecryptedWalletState,
   hiveAccountsCount,
   resetNav,
   setErrorMessage,
@@ -19,6 +21,7 @@ const SettingsMainPage = ({
   const logout = () => {
     void Promise.resolve(forgetMk()).then(
       () => {
+        clearDecryptedWalletState();
         resetNav();
       },
       () => {
@@ -60,6 +63,7 @@ const mapStateToProps = (state: RootState) => {
 
 const connector = connect(mapStateToProps, {
   forgetMk,
+  clearDecryptedWalletState,
   resetNav,
   setErrorMessage,
 });

@@ -105,6 +105,9 @@ describe('settings-main-page.component tests:\n', () => {
 
     await waitFor(() => {
       expect(store.getState().mk).toBe('');
+      expect(store.getState().hive.accounts).toEqual([]);
+      expect(store.getState().hive.activeAccount.keys).toEqual({});
+      expect(store.getState().evm.accounts).toEqual([]);
       expect(store.getState().navigation.stack[0]?.currentPage).toBe(
         Screen.SIGN_IN_PAGE,
       );
@@ -125,6 +128,7 @@ describe('settings-main-page.component tests:\n', () => {
       expect(store.getState().message.key).toBe('popup_html_unable_to_lock');
     });
     expect(store.getState().mk).toBe(mk.user.one);
+    expect(store.getState().hive.accounts.length).toBeGreaterThan(0);
     expect(store.getState().navigation.stack).toHaveLength(stackLength);
     expect(screen.getByTestId('log-out-button')).toBeInTheDocument();
   });

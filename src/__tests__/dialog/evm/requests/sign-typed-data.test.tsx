@@ -34,6 +34,8 @@ const SPENDER = '0x00000000000000000000000000000000000000ab';
 const TOKEN = '0x00000000000000000000000000000000000000aa';
 const OWNER = '0x00000000000000000000000000000000000000ff';
 const MAX_UINT160 = (BigInt(1) << BigInt(160)) - BigInt(1);
+const MAX_UINT256 = (BigInt(1) << BigInt(256)) - BigInt(1);
+const SECOND_TOKEN = '0x00000000000000000000000000000000000000ac';
 
 describe('SignTypedData spending permissions', () => {
   const transactionHook = {
@@ -326,5 +328,73 @@ describe('SignTypedData spending permissions', () => {
           field.name === 'evm_sign_typed_data_message_primary_type',
       ),
     ).toBe(true);
+  });
+
+  it('prepends a Permit2 batch transfer summary and unlimited warning', async () => {
+    const typedData = {
+      domain: {
+        name: 'Permit2',
+        chainId: '1',
+        verifyingContract: '0x000000000022d473030f116ddee9f6b43ac78ba3',
+      },
+      primaryType: 'PermitBatchTransferFrom',
+      types: {
+        TokenPermissions: [
+          { name: 'token', type: 'address' },
+          { name: 'amount', type: 'uint256' },
+        ],
+        PermitBatchTransferFrom: [
+          { name: 'permitted', type: 'TokenPermissions[]' },
+          { name: 'spender', type: 'address' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ],
+      },
+      message: {
+        permitted: [
+          { token: TOKEN, amount: '10' },
+          { token: SECOND_TOKEN, amount: MAX_UINT256.toString() },
+        ],
+        spender: SPENDER,
+        nonce: '0',
+        deadline: '2',
+      },
+    };
+
+    renderRequest(typedData);
+
+    await waitFor(() => {
+      const latest = transactionHook.setFields.mock.calls.at(-1)?.[0];
+      expect(latest?.operationName).toBe('evm_operation_unlimited_approval');
+    });
+
+    const fields = transactionHook.setFields.mock.calls.at(-1)[0];
+    expect(fields.otherFields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'evm_spending_permission_token',
+          value: TOKEN,
+        }),
+        expect.objectContaining({
+          name: 'evm_spending_permission_token',
+          value: SECOND_TOKEN,
+        }),
+        expect.objectContaining({
+          name: 'evm_operation_spender',
+          value: SPENDER,
+        }),
+        expect.objectContaining({
+          name: 'evm_operation_amount',
+          value: 'evm_history_unlimited_approval_value',
+          warnings: [
+            expect.objectContaining({
+              ignored: false,
+              level: 'high',
+              message: 'evm_warning_unlimited_approval',
+            }),
+          ],
+        }),
+      ]),
+    );
   });
 });

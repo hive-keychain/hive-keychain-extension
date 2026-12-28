@@ -472,7 +472,9 @@ const classifyTypedData = (
   }
   if (
     primaryType === 'permittransferfrom' ||
-    primaryType === 'permitwitnesstransferfrom'
+    primaryType === 'permitwitnesstransferfrom' ||
+    primaryType === 'permitbatchtransferfrom' ||
+    primaryType === 'permitbatchwitnesstransferfrom'
   ) {
     return classifyPermit2Transfer(message);
   }

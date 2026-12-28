@@ -1,4 +1,6 @@
 import {
+  KeychainRequestTypes,
+  RequestRecurrentTransfer,
   RequestSendToken,
   RequestTransfer,
 } from '@interfaces/keychain.interface';
@@ -12,7 +14,7 @@ import PhishingUtils from 'src/utils/phishing.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 export const useTransferCheck = (
-  data: RequestTransfer | RequestSendToken,
+  data: RequestTransfer | RequestSendToken | RequestRecurrentTransfer,
   rpc: Rpc,
 ) => {
   const [header, setHeader] = useState<string | undefined>(undefined);
@@ -22,15 +24,19 @@ export const useTransferCheck = (
       if (accs.includes(data.to)) {
         warning = I18nUtils.getMessage('popup_warning_phishing', [data.to]);
       } else {
+        const isHiveCurrencyTransfer =
+          data.type === KeychainRequestTypes.transfer ||
+          data.type === KeychainRequestTypes.recurrentTransfer;
         warning = TransferUtils.getTransferWarningLabel(
           data.to,
-          data.type === 'transfer'
+          isHiveCurrencyTransfer
             ? CurrencyUtils.getCurrencyLabels(rpc.testnet)[
                 data.currency.toLowerCase() as BaseCurrencies
               ]
             : data.currency,
           data.memo,
           accs,
+          data.type === KeychainRequestTypes.recurrentTransfer,
         );
       }
       setHeader(warning ? warning : undefined);
