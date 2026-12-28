@@ -3,6 +3,7 @@ import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
 import { EvmWalletSetupTabUtils } from '@popup/evm/utils/evm-wallet-setup-tab.utils';
 import ImportAccountsFileUtils from '@popup/hive/utils/import-accounts-file.utils';
 import { setChain } from '@popup/multichain/actions/chain.actions';
+import { setErrorMessage } from '@popup/multichain/actions/message.actions';
 import {
   navigateTo,
   navigateToWithParams,
@@ -22,7 +23,7 @@ import React, { useLayoutEffect, useEffect, useState } from 'react';
 import { ConnectedProps, connect, useStore } from 'react-redux';
 import { SVGIcons } from 'src/common-ui/icons.enum';
 import { MenuItemComponent } from 'src/common-ui/menu/menu-item/menu-item.component';
-import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
+import { SelectionCardComponent } from 'src/common-ui/selection-card/selection-card.component';
 import { MenuItem } from 'src/interfaces/menu-item.interface';
 import { HtmlUtils } from 'src/utils/html.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
@@ -50,6 +51,7 @@ const AddAccountMain = ({
   isLedgerSupported,
   isEvmLedgerSupported,
   setChain,
+  setErrorMessage,
   chain,
   navigationParams,
 }: PropsFromRedux) => {
@@ -95,21 +97,29 @@ const AddAccountMain = ({
     );
   };
 
-  const navigateToEvmSetupScreen = async (screen: Screen): Promise<void> => {
+  const activateEvmAddAccountChain = async (): Promise<EvmChain | undefined> => {
     const targetChain = await resolveEvmAddAccountChain();
+    if (!targetChain?.chainId) {
+      setErrorMessage('html_popup_evm_chain_unavailable');
+      return undefined;
+    }
+    await setChain(targetChain);
+    return targetChain;
+  };
+
+  const navigateToEvmSetupScreen = async (screen: Screen): Promise<void> => {
+    const targetChain = await activateEvmAddAccountChain();
     if (!targetChain) {
       return;
     }
-    await setChain(targetChain);
     navigateToWithParams(screen, { selectedAccountType: ChainType.EVM });
   };
 
   const handleCreateEvmWallet = async (): Promise<void> => {
-    const targetChain = await resolveEvmAddAccountChain();
+    const targetChain = await activateEvmAddAccountChain();
     if (!targetChain) {
       return;
     }
-    await setChain(targetChain);
     await EvmWalletSetupTabUtils.startEvmCreateWalletFromToolbarPopup(
       () => {
         navigateToWithParams(Screen.CREATE_EVM_WALLET, {
@@ -167,16 +177,6 @@ const AddAccountMain = ({
       true,
     );
     navigateTo(Screen.ACCOUNT_PAGE_KEYLESS_KEYCHAIN);
-  };
-
-  const getAddAccountTypeCardClassName = (
-    accountType: ChainType.HIVE | ChainType.EVM,
-  ) => {
-    const classNames = ['add-account-type-card'];
-    if (selectedAccountType === accountType) {
-      classNames.push('selected');
-    }
-    return classNames.join(' ');
   };
 
   const handleMenuItemClick = async (menuItem: MenuItem) => {
@@ -314,23 +314,21 @@ const AddAccountMain = ({
       className="add-account-page"
       data-testid={`${Screen.ACCOUNT_PAGE_INIT_ACCOUNT}-page`}>
       <div className="add-account-type-selector">
-        <button
-          className={getAddAccountTypeCardClassName(ChainType.HIVE)}
-          data-testid="add-account-type-hive"
-          onClick={() => setSelectedAccountType(ChainType.HIVE)}
-          type="button">
-          <SVGIcon icon={SVGIcons.BLOCKCHAIN_HIVE} className="hive-icon" />
-          <span>{ChainType.HIVE}</span>
-        </button>
-        <button
-          className={getAddAccountTypeCardClassName(ChainType.EVM)}
-          data-testid="add-account-type-evm"
-          data-guided-tour={GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM}
-          onClick={() => setSelectedAccountType(ChainType.EVM)}
-          type="button">
-          <SVGIcon icon={SVGIcons.BLOCKCHAIN_ETHEREUM} />
-          <span>{ChainType.EVM}</span>
-        </button>
+        <SelectionCardComponent
+          label={ChainType.HIVE}
+          icon={SVGIcons.BLOCKCHAIN_HIVE}
+          selected={selectedAccountType === ChainType.HIVE}
+          dataTestId="add-account-type-hive"
+          onSelect={() => setSelectedAccountType(ChainType.HIVE)}
+        />
+        <SelectionCardComponent
+          label={ChainType.EVM}
+          icon={SVGIcons.BLOCKCHAIN_ETHEREUM}
+          selected={selectedAccountType === ChainType.EVM}
+          dataTestId="add-account-type-evm"
+          guidedTourTarget={GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM}
+          onSelect={() => setSelectedAccountType(ChainType.EVM)}
+        />
       </div>
       {selectedAccountType === ChainType.HIVE
         ? renderHiveAccountOptions()
@@ -358,6 +356,7 @@ const connector = connect(mapStateToProps, {
   navigateToWithParams,
   setTitleContainerProperties,
   setChain,
+  setErrorMessage,
 });
 type PropsFromRedux = ConnectedProps<typeof connector>;
 

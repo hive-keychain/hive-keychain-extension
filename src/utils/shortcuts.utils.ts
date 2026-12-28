@@ -290,7 +290,6 @@ const HIVE_NAVIGATION_SCREENS: HiveScreen[] = [
 ];
 
 const EVM_NAVIGATION_SCREENS: EvmScreen[] = [
-  EvmScreen.LIFI_HISTORY_PAGE,
   EvmScreen.EVM_SETTINGS,
   EvmScreen.EVM_ACCOUNTS_SETTINGS,
   EvmScreen.EVM_ADVANCED_SETTINGS,

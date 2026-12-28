@@ -5,16 +5,21 @@ import {
 } from '@background/multichain/dialog-coordinator';
 import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
+import { PendingRequestStorageUtils } from '@background/multichain/pending-request-storage.utils';
 import {
-  getPendingRequestMessageOptions,
   getPendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import { HiveEngineConfig } from '@interfaces/hive-engine-rpc.interface';
 import { Key } from '@interfaces/keys.interface';
 import { LocalAccount } from '@interfaces/local-account.interface';
 import { NoConfirm } from '@interfaces/no-confirm.interface';
 import {
+  PendingApprovalStage,
+  PendingApprovalState,
   PendingRequestLocator,
   PendingRequestSource,
 } from '@interfaces/pending-request.interface';
@@ -33,7 +38,6 @@ import {
   KeychainRequestWrapper,
 } from 'src/interfaces/keychain.interface';
 import { getHostnameFromMessageSender } from 'src/utils/browser-origin.utils';
-import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
@@ -47,7 +51,7 @@ if (!process.env.IS_FIREFOX && !global.window) {
 
 let hiveRequestHandlerMutationQueue: Promise<void> = Promise.resolve();
 
-export type HiveRequestData = {
+export type HiveRequestData = PendingApprovalState & {
   tab?: number;
   request?: KeychainRequest;
   request_id?: number;
@@ -64,9 +68,21 @@ export type HiveRequestData = {
   domain?: string;
   arrivalOrder?: number;
   source?: PendingRequestSource;
+  byteSize?: number;
 };
 
 export type HiveRequestLocator = PendingRequestLocator;
+
+type StoredHiveRequestData = Omit<HiveRequestData, 'request'> & {
+  request?:
+    | KeychainRequest
+    | {
+        type: KeychainRequestTypes.addAccount;
+        request_id: number;
+        username: string;
+        encryptedKeys: string;
+      };
+};
 
 const answerRejectedHiveRequest = async (
   tab: number,
@@ -87,11 +103,7 @@ const answerRejectedHiveRequest = async (
       request_id: requestId,
     },
   };
-  await CommunicationUtils.tabsSendMessage(
-    tab,
-    response,
-    getPendingRequestMessageOptions(source),
-  );
+  await DocumentResponseUtils.send(source, response);
 };
 export class HiveRequestsHandler {
   requestsData: HiveRequestData[];
@@ -211,10 +223,18 @@ export class HiveRequestsHandler {
 
   async sendRequest(
     sender: chrome.runtime.MessageSender,
-    msg: KeychainRequestWrapper,
+    msg: KeychainRequestWrapper & {
+      documentIdentity?: unknown;
+      lifecycleId?: unknown;
+    },
   ) {
+    await PendingRequestLifecycle.ready();
     const tab = sender.tab?.id;
-    const source = getPendingRequestSource(sender);
+    const source = getPendingRequestSource(
+      sender,
+      msg.documentIdentity,
+      msg.lifecycleId,
+    );
     const origin = source?.origin;
     const domain = getHostnameFromMessageSender(sender);
     if (tab == null || !origin || !domain || !source) {
@@ -248,10 +268,14 @@ export class HiveRequestsHandler {
       return;
     }
 
-    const payloadSize = RequestPayloadUtils.getRequestPayloadSize({
-      ...msg,
-      domain,
-    });
+    const payloadSize = RequestPayloadUtils.getRequestPayloadSize(
+      {
+        ...msg,
+        lifecycleId: undefined,
+        domain,
+      },
+      RequestPayloadUtils.getMaxRequestBytes('hive', msg.request.type),
+    );
     if (payloadSize.byteSize === null) {
       await rejectRequest('incomplete', 'Invalid request.');
       return;
@@ -263,6 +287,7 @@ export class HiveRequestsHandler {
 
     let admissionResult;
     try {
+      const registered = await PendingRequestLifecycle.resumeForAdmission(source);
       admissionResult = await PendingRequestAdmission.admit(
         {
           chain: 'hive',
@@ -280,7 +305,9 @@ export class HiveRequestsHandler {
             isWaitingForConfirmation: false,
             domain,
             source,
+            approvalSessionId: PendingRequestLifecycle.getApprovalSessionId(),
             arrivalOrder,
+            byteSize: payloadSize.byteSize ?? undefined,
           };
           if (msg.request.rpc) {
             requestData.rpc = { uri: msg.request.rpc, testnet: false };
@@ -290,6 +317,7 @@ export class HiveRequestsHandler {
             (requestsData) => [...requestsData, requestData],
           );
         },
+        () => registered && PendingRequestLifecycle.isCurrent(source),
       );
     } catch {
       Logger.warn(
@@ -300,6 +328,17 @@ export class HiveRequestsHandler {
     }
 
     if (!admissionResult.accepted) {
+      if (admissionResult.reason === 'request_cancelled') {
+        await answerRejectedHiveRequest(
+          tab,
+          undefined,
+          msg.request_id,
+          'ignored',
+          source,
+          'Request cancelled.',
+        );
+        return;
+      }
       await rejectRequest(
         admissionResult.reason,
         admissionResult.reason === 'request_pending'
@@ -309,6 +348,7 @@ export class HiveRequestsHandler {
       return;
     }
 
+    if (!PendingRequestLifecycle.isCurrent(source)) return;
     await initHiveRequestHandler(
       msg.request,
       tab,
@@ -392,73 +432,83 @@ export class HiveRequestsHandler {
     locator: HiveRequestLocator,
     shouldSyncDialog = true,
   ) {
-    await this.removeRequests((requestData) =>
+    const removedCount = await this.removeRequests((requestData) =>
       HiveRequestsHandler.isRequestLocatorMatch(requestData, locator),
     );
     if (shouldSyncDialog) {
       await syncSharedDialogWindow();
     }
+    return removedCount;
   }
 
-  async removeRequestsForTab(tab: number) {
-    return this.removeRequests((requestData) => requestData.tab === tab);
+  async cancelApproval(locator: HiveRequestLocator, shouldSyncDialog = true) {
+    const removed = await this.removeRequests(
+      (request) =>
+        HiveRequestsHandler.isRequestLocatorMatch(request, locator) &&
+        request.approvalStage !== 'executing',
+    );
+    if (removed && shouldSyncDialog) await syncSharedDialogWindow();
+    return removed;
   }
 
-  async removeRequestsForNavigation(
-    tab: number,
-    frameId: number,
-    documentId?: string,
+  static async removeStoredRequests(
+    matches: (request: HiveRequestData) => boolean,
   ) {
-    return this.removeRequests((requestData) => {
-      if (requestData.tab !== tab) return false;
-      if (!requestData.source) return frameId === 0;
-      return (
-        requestData.source.frameId === frameId &&
-        (!documentId || requestData.source.documentId !== documentId)
+    return HiveRequestsHandler.enqueueStorageMutation(async () => {
+      const params = await LocalStorageUtils.getValueFromLocalStorage(
+        LocalStorageKeyEnum.__REQUEST_HANDLER,
       );
+      const removed: HiveRequestData[] = [];
+      const storedRequests =
+        PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(
+          params,
+        ) ?? [];
+      const requestsData = storedRequests.filter((request) => {
+        if (!matches(request)) return true;
+        removed.push(request);
+        return false;
+      });
+      if (removed.length) {
+        await LocalStorageUtils.saveValueInLocalStorage(
+          LocalStorageKeyEnum.__REQUEST_HANDLER,
+          { ...params, requestsData },
+        );
+      }
+      return removed;
     });
   }
 
-  async reprocessPendingRequests() {
-    const pendingRequestsSnapshot = [...this.requestsData];
+  static async getStoredRequests(): Promise<HiveRequestData[]> {
+    const params = await LocalStorageUtils.getValueFromLocalStorage(
+      LocalStorageKeyEnum.__REQUEST_HANDLER,
+    );
+    return (
+      PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(params) ??
+      []
+    );
+  }
 
-    for (const requestData of pendingRequestsSnapshot) {
+  async transitionApproval(
+    locator: HiveRequestLocator,
+    from: PendingApprovalStage | undefined,
+    to: PendingApprovalStage | undefined,
+  ): Promise<boolean> {
+    let transitioned = false;
+    await this.mutateRequestByLocator(locator, (request) => {
       if (
-        requestData.confirmed ||
-        requestData.tab === undefined ||
-        !requestData.request ||
-        !requestData.domain
+        request.approvalStage === from &&
+        PendingRequestLifecycle.isCurrent(request.source)
       ) {
-        continue;
+        request.approvalStage = to;
+        transitioned = true;
       }
-
-      const locator = this.getRequestLocator(requestData);
-      const isStillPending =
-        locator &&
-        this.requestsData.some((currentRequestData) =>
-          HiveRequestsHandler.isRequestLocatorMatch(
-            currentRequestData,
-            locator,
-          ),
-        );
-
-      if (!isStillPending) {
-        continue;
-      }
-
-      await initHiveRequestHandler(
-        requestData.request,
-        requestData.tab,
-        requestData.domain,
-        this,
-        requestData.source,
-      );
-    }
-
-    await syncSharedDialogWindow({ hiveRequestHandler: this });
+    });
+    const request = this.getRequestDataByLocator(locator);
+    return transitioned && PendingRequestLifecycle.isCurrent(request?.source);
   }
 
   static async getFromLocalStorage() {
+    await hiveRequestHandlerMutationQueue;
     const windowId = await LocalStorageUtils.getValueFromLocalStorage(
       LocalStorageKeyEnum.DIALOG_WINDOW_ID,
     );
@@ -466,18 +516,23 @@ export class HiveRequestsHandler {
       LocalStorageKeyEnum.__REQUEST_HANDLER,
     );
 
-    const accounts = await AccountUtils.getAccountsFromLocalStorage(
-      await VaultUtils.getValueFromVault(VaultKey.__MK),
-    );
+    const mk = await VaultUtils.getValueFromVault(VaultKey.__MK);
+    const accounts = mk
+      ? await AccountUtils.getAccountsFromLocalStorage(mk)
+      : undefined;
 
     const handler = new HiveRequestsHandler();
     handler.windowId = windowId;
-    if (params && accounts) {
-      const requestsData = params.requestsData;
+    const storedRequests =
+      PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(params);
+    if (storedRequests) {
+      const requestsData = storedRequests.filter(
+        (requestData) => hasPendingRequestDocumentIdentity(requestData.source),
+      );
       for (const rd of requestsData) {
-        if (rd.request && rd.request.type === KeychainRequestTypes.addAccount) {
-          const mk = await VaultUtils.getValueFromVault(VaultKey.__MK);
-          const encryptedKeys = (rd.request as any).encryptedKeys;
+        if (rd.request?.type === KeychainRequestTypes.addAccount) {
+          const { encryptedKeys } = rd.request as typeof rd.request &
+            { encryptedKeys?: string };
           if (mk && encryptedKeys) {
             rd.request = {
               ...rd.request,
@@ -489,12 +544,16 @@ export class HiveRequestsHandler {
 
       await handler.initFromLocalStorage(
         requestsData,
-        accounts,
-        params.hiveEngineConfig,
-        params.defaultRpcConfig,
+        accounts ?? [],
+        params.hiveEngineConfig ?? handler.hiveEngineConfig,
+        params.defaultRpcConfig ?? handler.defaultRpcConfig,
         windowId,
       );
-      for (const requestData of params.requestsData) {
+      for (const requestData of requestsData) {
+        if (!accounts || !requestData.request) continue;
+        if (requestData.rpc && requestData.preferences) {
+          requestData.accounts = accounts;
+        }
         const username = requestData.request.username;
         const selectedAccount = accounts.find((acc) => acc.name === username);
         if (selectedAccount) {
@@ -520,10 +579,10 @@ export class HiveRequestsHandler {
   private async saveRequestsDataInLocalStorage(
     requestsData: HiveRequestData[],
   ) {
-    const requestsDataToSave: Partial<HiveRequestData>[] = [];
+    const requestsDataToSave: StoredHiveRequestData[] = [];
 
     for (const rd of requestsData) {
-      const requestData: HiveRequestData = {
+      const requestData: StoredHiveRequestData = {
         tab: rd.tab,
         request: rd.request,
         request_id: rd.request_id,
@@ -537,18 +596,24 @@ export class HiveRequestsHandler {
         domain: rd.domain,
         arrivalOrder: rd.arrivalOrder,
         source: rd.source,
+        approvalSessionId: rd.approvalSessionId,
+        approvalStage: rd.approvalStage,
+        byteSize: rd.byteSize,
       };
       if (rd.request?.type === KeychainRequestTypes.addAccount) {
-        const mk = await VaultUtils.getValueFromVault(VaultKey.__MK);
+        const request = rd.request as typeof rd.request &
+          { encryptedKeys?: string };
         requestData.request = {
-          request_id: rd.request_id,
+          request_id: request.request_id,
           type: rd.request.type,
           username: rd.request.username,
-          encryptedKeys: await EncryptUtils.encryptJson(
-            { keys: rd.request.keys },
-            mk!,
-          ),
-        } as any;
+          encryptedKeys:
+            request.encryptedKeys ??
+            (await EncryptUtils.encryptJson(
+              { keys: request.keys },
+              await VaultUtils.getValueFromVault(VaultKey.__MK),
+            )),
+        };
       }
       requestsDataToSave.push(requestData);
     }
@@ -608,8 +673,11 @@ export class HiveRequestsHandler {
       const params = await LocalStorageUtils.getValueFromLocalStorage(
         LocalStorageKeyEnum.__REQUEST_HANDLER,
       );
-      const persistedRequestsData: HiveRequestData[] =
-        params?.requestsData ?? handler.requestsData;
+      const persistedRequestsData =
+        PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(
+          params,
+        ) ??
+        handler.requestsData.filter((request) => !request.source?.lifecycleId);
       const requestsData = persistedRequestsData.map((requestData) => {
         const currentRequestData = handler.requestsData.find((current) =>
           HiveRequestsHandler.isSameRequestData(current, requestData),
@@ -654,13 +722,25 @@ export class HiveRequestsHandler {
       return false;
     }
     if (!requestData.source) {
-      return locator.frameId === undefined || locator.frameId === 0;
+      return (
+        !locator.lifecycleId &&
+        (locator.frameId === undefined || locator.frameId === 0)
+      );
     }
+    if (
+      (requestData.source.documentIdentity || locator.documentIdentity) &&
+      requestData.source.documentIdentity !== locator.documentIdentity
+    ) {
+      return false;
+    }
+    if (requestData.source.lifecycleId !== locator.lifecycleId) return false;
     if (locator.frameId === undefined) return true;
     return isPendingRequestSourceMatch(requestData.source, {
       tab: locator.tab,
       frameId: locator.frameId,
       documentId: locator.documentId,
+      documentIdentity: locator.documentIdentity,
+      lifecycleId: locator.lifecycleId,
       origin: locator.origin,
     });
   }

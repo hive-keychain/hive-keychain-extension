@@ -11,6 +11,7 @@ import { EvmChainUtils } from 'src/popup/evm/utils/evm-chain.utils';
 import { EvmLightNodeUtils } from 'src/popup/evm/utils/evm-light-node.utils';
 import { ChainUtils } from 'src/popup/multichain/utils/chain.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
+import { CommunicationUtils } from 'src/utils/communication.utils';
 import VaultUtils from 'src/utils/vault.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
@@ -67,7 +68,7 @@ describe('AddEvmAccountsComponent', () => {
     jest.spyOn(VaultUtils, 'getValueFromVault').mockResolvedValue('mk');
     jest.spyOn(EvmLedgerUtils, 'init').mockResolvedValue(true);
     jest.spyOn(EvmLedgerUtils, 'discoverAccounts').mockResolvedValue([]);
-    jest.spyOn(EvmLightNodeUtils, 'registerAddress').mockResolvedValue(
+    jest.spyOn(EvmLightNodeUtils, 'reconcileRegistrationState').mockResolvedValue(
       undefined as any,
     );
     jest.spyOn(EvmWalletUtils, 'addLedgerAccounts').mockResolvedValue([]);
@@ -183,5 +184,40 @@ describe('AddEvmAccountsComponent', () => {
         screen.getByText('all_ledger_accounts_already_imported'),
       ).toBeTruthy(),
     );
+  });
+
+  it('imports selected Ledger accounts even when the registration message fails', async () => {
+    jest.spyOn(EvmWalletUtils, 'rebuildAccountsFromLocalStorage')
+      .mockResolvedValue([]);
+    const wallets = [0, 1].map((index) =>
+      buildLedgerAccount(
+        `0x${String(index + 1).padStart(40, '0')}`,
+        `m/44'/60'/0'/0/${index}`,
+        EvmLedgerDerivationMode.BIP44,
+        index,
+      ).wallet,
+    );
+    jest.spyOn(EvmLedgerUtils, 'discoverAccounts').mockResolvedValue(
+      wallets.map((wallet) => ({ wallet, selected: true, balance: 0 })),
+    );
+    jest.mocked(EvmLightNodeUtils.reconcileRegistrationState).mockRestore();
+    const send = jest.spyOn(CommunicationUtils, 'sendRuntimeMessageForResponse')
+      .mockRejectedValue(new Error('Background unavailable'));
+    const onAccountsAdded = jest.fn();
+
+    try {
+      render(<AddEvmAccountsComponent onAccountsAdded={onAccountsAdded} />);
+      fireEvent.click(await screen.findByText('synchronize_ledger_button'));
+      fireEvent.click(await screen.findByText('ledger_select_accounts'));
+
+      expect(await screen.findByText('add_accounts_from_ledger_sucessful')).toBeTruthy();
+      expect(EvmWalletUtils.addLedgerAccounts).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(EvmWalletUtils.addLedgerAccounts).mock.calls[0][0])
+        .toHaveLength(2);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(onAccountsAdded).toHaveBeenCalledTimes(1);
+    } finally {
+      send.mockRestore();
+    }
   });
 });

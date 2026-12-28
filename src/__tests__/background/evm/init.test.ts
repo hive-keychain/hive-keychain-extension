@@ -860,6 +860,12 @@ describe('initEvmRequestHandler', () => {
       domain: 'example.app',
       protocol: 'https:',
       logo: '',
+      requestSource: {
+        tab: 7,
+        frameId: 0,
+        documentIdentity: 'isolated-document-7',
+        origin: 'https://example.app',
+      },
     };
     const requestHandler = {
       accounts: [],
@@ -874,19 +880,21 @@ describe('initEvmRequestHandler', () => {
       requestId: 49,
       tab: 7,
       origin: 'https://example.app',
-      frameId: undefined,
+      frameId: 0,
       documentId: undefined,
+      documentIdentity: 'isolated-document-7',
     });
     expect(CommunicationUtils.tabsSendMessage).toHaveBeenCalledWith(
       7,
       {
         command: BackgroundCommand.SEND_EVM_RESPONSE,
+        documentIdentity: 'isolated-document-7',
         value: {
           requestId: 49,
           result: true,
         },
       },
-      undefined,
+      { frameId: 0 },
     );
   });
 

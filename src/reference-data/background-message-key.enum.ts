@@ -19,10 +19,13 @@ export enum BackgroundCommand {
   REGISTER_FROM_DIALOG = 'registerFromDialog',
   ACCEPT_TRANSACTION = 'acceptTransaction',
   REJECT_TRANSACTION = 'rejectTransaction',
+  RECOVER_DOCUMENT_APPROVALS = 'recoverDocumentApprovals',
 
   // Keychain EVm Request
   SEND_EVM_REQUEST = 'sendEvmRequest',
   SEND_EVM_RESPONSE_TO_SW = 'sendEvmResponseToSw',
+  CLAIM_EVM_DIALOG_APPROVAL = 'claimEvmDialogApproval',
+  FAIL_EVM_DIALOG_APPROVAL = 'failEvmDialogApproval',
   SEND_EVM_RESPONSE = 'sendEvmResponse',
   SEND_EVM_ERROR = 'sendEvmError',
   SEND_EVM_EVENT = 'sendEvmEvent',
@@ -41,6 +44,7 @@ export enum BackgroundCommand {
   EVM_TRANSACTION_RESOLVED = 'evmTransactionResolved',
   EVM_INCOMING_TRANSACTION = 'evmIncomingTransaction',
   EVM_WALLET_LOCK_STATE_CHANGED = 'evmWalletLockStateChanged',
+  RECONCILE_EVM_LIGHT_NODE_REGISTRATION = 'reconcileEvmLightNodeRegistration',
   ACCEPT_ADD_EVM_CHAIN = 'acceptAddEvmChain',
   ACCEPT_ADD_CUSTOM_EVM_CHAIN = 'acceptAddCustomEvmChain',
 

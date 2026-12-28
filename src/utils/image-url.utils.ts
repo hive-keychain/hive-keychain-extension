@@ -99,6 +99,16 @@ const isExtensionUrl = (url: URL): boolean => {
   );
 };
 
+const getSafeInlineImageUrl = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const url = value.trim();
+  return url.length <= MAX_INLINE_IMAGE_URL_LENGTH &&
+    url.startsWith('data:') &&
+    SAFE_DATA_IMAGE_PREFIX.test(url)
+    ? url
+    : undefined;
+};
+
 const getSafeImageUrl = (value?: string | null): string | undefined => {
   const trimmedValue = value?.trim();
   if (!trimmedValue) {
@@ -112,10 +122,7 @@ const getSafeImageUrl = (value?: string | null): string | undefined => {
   }
 
   if (trimmedValue.startsWith('data:')) {
-    return trimmedValue.length <= MAX_INLINE_IMAGE_URL_LENGTH &&
-      SAFE_DATA_IMAGE_PREFIX.test(trimmedValue)
-      ? trimmedValue
-      : undefined;
+    return getSafeInlineImageUrl(trimmedValue);
   }
 
   if (trimmedValue.length > MAX_REMOTE_IMAGE_URL_LENGTH) {
@@ -163,6 +170,7 @@ export const ImageUrlUtils = {
   MAX_INLINE_IMAGE_URL_LENGTH,
   MAX_REMOTE_IMAGE_URL_LENGTH,
   getSafeImageUrl,
+  getSafeInlineImageUrl,
   getSafeImageUrlForOrigin,
   isPrivateOrLocalHostname,
 };

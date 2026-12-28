@@ -11,7 +11,9 @@ import SettingsModule from '@background/hive/modules/settings.module';
 import { initHiveRequestHandler } from '@background/hive/requests/init';
 import { KeylessKeychainModule } from '@background/keyless-keychain.module';
 import { BackgroundMessage } from '@background/multichain/background-message.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
+import { syncSharedDialogWindow } from '@background/multichain/dialog-coordinator';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   KeychainRequest,
   KeychainRequestWrapper,
@@ -20,12 +22,10 @@ import { PendingRequestSource } from '@interfaces/pending-request.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
-import { VaultKey } from '@reference-data/vault-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 import { RuntimeMessageSenderUtils } from 'src/utils/runtime-message-sender.utils';
-import VaultUtils from 'src/utils/vault.utils';
 import MkModule from './modules/mk.module';
 import { resolveAcceptedHiveRequest } from './requests/hive-request-dialog-edits';
 import { HiveRequestsHandler } from './requests/hive-request-handler';
@@ -80,6 +80,18 @@ const chromeMessageHandler = async (
     return;
   }
 
+  if (
+    backgroundMessage.command === BackgroundCommand.SEND_REQUEST ||
+    backgroundMessage.command === BackgroundCommand.UNLOCK_FROM_DIALOG ||
+    backgroundMessage.command === BackgroundCommand.REGISTER_FROM_DIALOG ||
+    backgroundMessage.command === BackgroundCommand.ACCEPT_TRANSACTION ||
+    backgroundMessage.command === BackgroundCommand.REJECT_TRANSACTION ||
+    backgroundMessage.command === BackgroundCommand.KEYLESS_KEYCHAIN ||
+    backgroundMessage.command === BackgroundCommand.KEYLESS_KEYCHAIN_REGISTER
+  ) {
+    await PendingRequestLifecycle.ready();
+  }
+
   switch (backgroundMessage.command) {
     case BackgroundCommand.IMPORT_ACCOUNTS:
       AccountModule.sendBackImportedAccounts(backgroundMessage.value);
@@ -98,35 +110,48 @@ const chromeMessageHandler = async (
       );
       break;
     case BackgroundCommand.UNLOCK_FROM_DIALOG: {
-      const { mk, domain, data, tab } = backgroundMessage.value;
+      const { mk, data, request_id } = backgroundMessage.value;
 
       if (data.command === DialogCommand.UNLOCK) {
+        const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
+        const source: PendingRequestSource | undefined = data.requestSource;
+        if (!source || !PendingRequestLifecycle.isCurrent(source)) break;
+        const pending = requestHandler.getRequestDataByLocator({
+          ...source, requestId: request_id,
+        });
+        if (pending?.approvalStage !== 'unlock' && pending?.approvalStage !== 'confirm') break;
         const login = await MkModule.login(mk);
         if (login) {
-          MkModule.saveMk(mk);
-
-          const requestHandler =
-            await HiveRequestsHandler.getFromLocalStorage();
-          for (const requestData of requestHandler.requestsData) {
+          await MkModule.saveMk(mk);
+          if (pending.approvalStage === 'confirm') {
+            await syncSharedDialogWindow();
+            break;
+          }
+          const unlockedHandler = await HiveRequestsHandler.getFromLocalStorage();
+          for (const requestData of [...unlockedHandler.requestsData]) {
+            const locator = unlockedHandler.getRequestLocator(requestData);
             if (
+              requestData.approvalStage !== 'unlock' ||
+              !locator ||
               requestData.tab == null ||
               !requestData.request ||
-              !requestData.domain
+              !requestData.domain ||
+              !(await unlockedHandler.transitionApproval(locator, 'unlock', undefined))
             ) {
               continue;
             }
-            initHiveRequestHandler(
+            await initHiveRequestHandler(
               requestData.request,
               requestData.tab,
               requestData.domain,
-              requestHandler,
+              unlockedHandler,
               requestData.source,
             );
           }
         } else {
           CommunicationUtils.runtimeSendMessage({
+            ...data,
             msg: { ...data.msg, wrongMk: true },
-            command: DialogCommand.UNLOCK,
           });
         }
       }
@@ -136,12 +161,22 @@ const chromeMessageHandler = async (
     case BackgroundCommand.REGISTER_FROM_DIALOG: {
       const { mk, domain, data, tab, requestSource } =
         backgroundMessage.value;
-      MkModule.saveMk(mk);
+      const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
+      if (
+        !PendingRequestLifecycle.isCurrent(requestSource) ||
+        !(await requestHandler.transitionApproval({
+          ...requestSource,
+          requestId: data.request_id,
+        }, 'register', undefined))
+      ) {
+        break;
+      }
+      await MkModule.saveMk(mk);
       initHiveRequestHandler(
         data,
         tab,
         domain,
-        await HiveRequestsHandler.getFromLocalStorage(),
+        requestHandler,
         requestSource,
       );
       break;
@@ -153,11 +188,15 @@ const chromeMessageHandler = async (
         requestHandler,
         backgroundMessage.value,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn('Cannot perform Hive operation: pending request not found');
         break;
       }
-      performHiveOperation(
+      if (!(await requestHandler.transitionApproval(
+        { ...resolved.source, requestId: resolved.request.request_id },
+        'confirm', 'executing',
+      ))) break;
+      await performHiveOperation(
         requestHandler,
         resolved.request,
         resolved.tab,
@@ -178,21 +217,23 @@ const chromeMessageHandler = async (
         break;
       }
       const requestHandler = await HiveRequestsHandler.getFromLocalStorage();
-      await CommunicationUtils.tabsSendMessage(
-        messageValue.tab!,
-        {
-          command: DialogCommand.ANSWER_REQUEST,
-          msg: messageValue,
-        },
-        getPendingRequestMessageOptions(requestSource),
-      );
-      await requestHandler.removeRequestByLocator({
+      const removed = await requestHandler.cancelApproval({
         requestId: request_id,
         tab,
         origin,
         frameId: requestSource?.frameId,
         documentId: requestSource?.documentId,
+        documentIdentity: requestSource?.documentIdentity,
+        lifecycleId: requestSource?.lifecycleId,
       });
+      if (!removed) break;
+      await DocumentResponseUtils.send(
+        requestSource,
+        {
+          command: DialogCommand.ANSWER_REQUEST,
+          msg: messageValue,
+        },
+      );
       break;
     }
     case BackgroundCommand.UPDATE_AUTOLOCK:
@@ -210,10 +251,14 @@ const chromeMessageHandler = async (
         backgroundMessage.value,
         true,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn('Cannot perform keyless Hive operation: pending request not found');
         break;
       }
+      if (!(await requestHandler.transitionApproval(
+        { ...resolved.source, requestId: resolved.request.request_id },
+        'keyless', 'executing',
+      ))) break;
       KeylessKeychainModule.handleOperation(
         requestHandler,
         resolved.request,
@@ -230,12 +275,16 @@ const chromeMessageHandler = async (
         backgroundMessage.value,
         true,
       );
-      if (!resolved) {
+      if (!resolved || !PendingRequestLifecycle.isCurrent(resolved.source)) {
         Logger.warn(
           'Cannot register keyless Hive operation: pending request not found',
         );
         break;
       }
+      if (!(await requestHandler.transitionApproval(
+        { ...resolved.source, requestId: resolved.request.request_id },
+        'keyless', 'executing',
+      ))) break;
       KeylessKeychainModule.register(
         requestHandler,
         resolved.request,
@@ -257,7 +306,11 @@ chrome.windows.onRemoved.addListener(() => {
   chrome.windows.getAll(async (windows) => {
     if (windows.length === 0) {
       if (await chrome.offscreen.hasDocument()) {
-        VaultUtils.removeFromVault(VaultKey.__MK);
+        try {
+          await MkModule.lock();
+        } catch (error) {
+          Logger.error('Unable to lock the wallet', error);
+        }
       }
     }
   });
@@ -269,6 +322,11 @@ export const performOperationFromIndex = async (
   domain?: string,
   source?: PendingRequestSource,
 ) => {
+  if (source?.lifecycleId && !(await requestHandler.transitionApproval(
+    { ...source, requestId: request.request_id }, undefined, 'executing',
+  ))) {
+    return;
+  }
   await performHiveOperation(
     requestHandler,
     request,
@@ -292,6 +350,11 @@ export const performKeylessOperation = async (
   domain: string,
   source: PendingRequestSource,
 ) => {
+  if (source?.lifecycleId && !(await requestHandler.transitionApproval(
+    { ...source, requestId: request.request_id }, undefined, 'executing',
+  ))) {
+    return;
+  }
   KeylessKeychainModule.handleOperation(
     requestHandler,
     request,

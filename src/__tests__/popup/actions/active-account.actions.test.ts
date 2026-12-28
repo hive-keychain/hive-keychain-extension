@@ -122,6 +122,31 @@ describe('active-account.actions tests:\n', () => {
         rc: fakeManaBarResponse,
       });
     });
+
+    test('does not store an undefined account when the chain lookup is empty', async () => {
+      AccountUtils.getExtendedAccount = jest.fn().mockResolvedValue(undefined);
+      AccountUtils.getRCMana = jest
+        .fn()
+        .mockResolvedValueOnce(fakeManaBarResponse);
+
+      const stateWithRpc = {
+        ...initialEmptyStateStore,
+        hive: {
+          ...initialEmptyStateStore.hive,
+          activeRpc: { uri: 'https://api.hive.blog', testnet: false },
+        },
+      };
+      const fakeStore = getFakeStore(stateWithRpc);
+      await fakeStore.dispatch<any>(
+        activeAccountActions.loadActiveAccount({
+          ...userData.two,
+          name: userData.two.username,
+        }),
+      );
+
+      expect(fakeStore.getState().hive.activeAccount.account).toBeDefined();
+      expect(fakeStore.getState().hive.activeAccount.name).toBeUndefined();
+    });
   });
 
   describe('getAccountRC tests:\n', () => {

@@ -3,7 +3,6 @@ import {
   getEncryptionPublicKey,
   personalSign,
   recoverPersonalSignature,
-  signTypedData,
   SignTypedDataVersion,
 } from '@metamask/eth-sig-util';
 import { EvmAccount } from '@popup/evm/interfaces/wallet.interface';
@@ -150,15 +149,15 @@ const signMessage = async (privateKey: string, message: string) => {
 
 const signData = async (
   privateKey: string,
-  message: any,
+  message: string,
   version: SignTypedDataVersion,
 ) => {
   try {
-    return signTypedData({
-      privateKey: Buffer.from(privateKey.substring(2), 'hex'),
-      data: JSON.parse(message),
+    return await EvmSignerUtils.signTypedMessage(
+      new ethers.Wallet(privateKey),
+      message,
       version,
-    });
+    );
   } catch (err) {
     Logger.error('Error in signData', err);
     return null;

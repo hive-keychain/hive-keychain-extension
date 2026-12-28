@@ -30,6 +30,7 @@ export const GUIDED_TOURS: GuidedTourDefinition[] = [
         target: GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM,
         titleKey: 'popup_html_guided_tour_add_evm_step4_title',
         descriptionKey: 'popup_html_guided_tour_add_evm_step4_description',
+        blockPage: false,
       },
     ],
   },

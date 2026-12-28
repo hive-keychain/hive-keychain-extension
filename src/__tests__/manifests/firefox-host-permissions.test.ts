@@ -16,7 +16,6 @@ describe('Firefox host permissions', () => {
       'idle',
       'alarms',
       'notifications',
-      'webNavigation',
       'https://*/*',
       'http://*/*',
     ]);

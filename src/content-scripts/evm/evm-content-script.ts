@@ -14,6 +14,16 @@ import {
   sendEvmRequestToBackground,
   sendResponseToEvm,
 } from 'src/content-scripts/hive/web-interface/response.logic';
+import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
+import { createDocumentLifecycle } from 'src/content-scripts/document-lifecycle.utils';
+import { initializeLegacyWalletBridge } from 'src/content-scripts/evm/legacy-wallet-bridge';
+
+// Protected builds can share a webpack runtime with the Hive bridge.
+const documentContext = DocumentIdentityUtils.createContext();
+const lifecycle = createDocumentLifecycle(
+  documentContext.getDocumentIdentity(),
+);
+initializeLegacyWalletBridge(lifecycle);
 
 let subscriptionPort: chrome.runtime.Port | undefined;
 let subscriptionHeld = false;
@@ -68,7 +78,7 @@ const forwardEvmEvent = (event: RoutedEvmEvent) => {
 document.addEventListener(EvmEventName.REQUEST, async (request: any) => {
   try {
     const validatedRequest = validateEvmRequest(request.detail);
-    sendEvmRequestToBackground(validatedRequest, chrome);
+    await sendEvmRequestToBackground(validatedRequest, lifecycle);
   } catch (error) {
     const requestId = request.detail?.request_id;
     sendErrorToEvm({
@@ -100,9 +110,13 @@ chrome.runtime.onMessage.addListener(
     sendResp: (response?: any) => void,
   ) => {
     if (backgroundMessage.command === BackgroundCommand.SEND_EVM_RESPONSE) {
-      sendResponseToEvm(backgroundMessage.value);
+      if (documentContext.isResponseForCurrentDocument(backgroundMessage)) {
+        sendResponseToEvm(backgroundMessage.value);
+      }
     } else if (backgroundMessage.command === BackgroundCommand.SEND_EVM_ERROR) {
-      sendErrorToEvm(backgroundMessage.value);
+      if (documentContext.isResponseForCurrentDocument(backgroundMessage)) {
+        sendErrorToEvm(backgroundMessage.value);
+      }
     } else if (
       backgroundMessage.command ===
       BackgroundCommand.SEND_EVM_EVENT_TO_CONTENT_SCRIPT

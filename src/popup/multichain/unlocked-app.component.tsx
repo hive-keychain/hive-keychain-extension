@@ -58,7 +58,6 @@ import { ConnectedProps, connect, useStore } from 'react-redux';
 import ButtonComponent from 'src/common-ui/button/button.component';
 import { LoadingComponent } from 'src/common-ui/loading/loading.component';
 import { SplashscreenComponent } from 'src/common-ui/splashscreen/splashscreen.component';
-import Config from 'src/config';
 import { LocalAccount } from 'src/interfaces/local-account.interface';
 import { buildAddAccountSetupTitleProperties } from 'src/popup/hive/pages/add-account/add-account-setup-title.utils';
 import { KeylessKeychainComponent } from 'src/popup/hive/pages/add-account/keyless-keychain/keyless-keychain.component';
@@ -151,7 +150,6 @@ const UnlockedApp = ({
   const [isAppReady, setAppReady] = useState(false);
   const [initialRpc, setInitialRpc] = useState<Rpc>();
   const [initialHiveEngineRpc, setInitialHiveEngineRpc] = useState<string>();
-  const [displaySplashscreen, setDisplaySplashscreen] = useState(true);
   const [isKeylessKeychainEnabled, setIsKeylessKeychainEnabled] =
     useState<boolean>(false);
   const previousAccountsCountRef = useRef<number | undefined>(undefined);
@@ -163,6 +161,7 @@ const UnlockedApp = ({
     undefined,
   );
   const previousNavigationPageRef = useRef<Screen | undefined>(undefined);
+  const didRunInitialEvmAccountLoadRef = useRef(false);
 
   const getCompletePaidHiveAccountCreationOptions = () => {
     const isOnPendingAccountCreationStatusPage =
@@ -338,6 +337,14 @@ const UnlockedApp = ({
         chain.chainId,
       )
     ) {
+      didRunInitialEvmAccountLoadRef.current = true;
+      return;
+    }
+    // The first ready load reads the saved wallet. Later chain changes keep
+    // the wallet already in memory. Startup does not load this account again.
+    if (!didRunInitialEvmAccountLoadRef.current) {
+      didRunInitialEvmAccountLoadRef.current = true;
+      void initActiveEvmAccount(evmAccounts, chain as EvmChain);
       return;
     }
     if (activeEvmAccount.wallet?.address) {
@@ -478,30 +485,6 @@ const UnlockedApp = ({
     }
   }, [isAppReady, mk, navigationStack[0]?.currentPage]);
 
-  useEffect(() => {
-    if (
-      !displaySplashscreen ||
-      !isAppReady ||
-      !appStatus.priceLoaded ||
-      !appStatus.globalPropertiesLoaded
-    ) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      setDisplaySplashscreen(false);
-    }, Config.loader.minDuration);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [
-    appStatus.globalPropertiesLoaded,
-    appStatus.priceLoaded,
-    displaySplashscreen,
-    isAppReady,
-  ]);
-
   const refreshActiveEvmAccountAfterResolvedTransaction = async () => {
     if (chain?.type !== ChainType.EVM || !activeEvmAccount.wallet) {
       return;
@@ -578,27 +561,13 @@ const UnlockedApp = ({
 
   const initActiveAccountsForStartup = async (
     hiveAccountsFromStorage: LocalAccount[],
-    evmAccountsFromStorage: EvmAccount[],
     nextAccountType: ChainType.HIVE | ChainType.EVM,
-    targetChain: Chain | undefined,
   ) => {
     if (
       nextAccountType === ChainType.HIVE &&
       hiveAccountsFromStorage.length > 0
     ) {
       await initActiveHiveAccount(hiveAccountsFromStorage);
-      return;
-    }
-
-    if (
-      nextAccountType === ChainType.EVM &&
-      targetChain?.type === ChainType.EVM &&
-      evmAccountsFromStorage.length > 0
-    ) {
-      await initActiveEvmAccount(
-        evmAccountsFromStorage,
-        targetChain as EvmChain,
-      );
     }
   };
 
@@ -629,7 +598,6 @@ const UnlockedApp = ({
     }
 
     let nextAccountType = store.getState().activeAccountType;
-    let targetChain = store.getState().chain as Chain | undefined;
 
     if (!startupChainResolvedRef.current) {
       const startupResolution = await resolveStartupChainAndAccountType(
@@ -637,7 +605,6 @@ const UnlockedApp = ({
         evmAccountsFromStorage,
       );
       nextAccountType = startupResolution.accountType;
-      targetChain = startupResolution.targetChain;
       setActiveAccountType(nextAccountType);
       startupChainResolvedRef.current = true;
     }
@@ -656,9 +623,7 @@ const UnlockedApp = ({
 
     await initActiveAccountsForStartup(
       hiveAccountsFromStorage,
-      evmAccountsFromStorage,
       nextAccountType,
-      targetChain,
     );
     const syncResults = await synchronizePendingHiveAccountCreations();
     await handleCompletedPaidHiveAccountCreations(
@@ -717,7 +682,6 @@ const UnlockedApp = ({
     }
 
     if (mk && mk.length > 0 && hasAccounts) {
-      setDisplaySplashscreen(true);
       const navStack = store.getState().navigation.stack;
       // Seed navigation on an empty stack, or when replacing sign-in / account-setup.
       // Deep links (portfolio, ledger, etc.) must run in both cases — after unlock the
@@ -871,8 +835,12 @@ const UnlockedApp = ({
     }, 1000);
   };
 
+  const isPortfolioStartup =
+    navigationStack[0]?.currentPage === Screen.PORTFOLIO_PAGE;
+  const needsHiveStartupData =
+    activeAccountType === ChainType.HIVE && !isPortfolioStartup;
   const needsHiveActiveAccount =
-    activeAccountType === ChainType.HIVE && hiveAccounts.length > 0;
+    needsHiveStartupData && hiveAccounts.length > 0;
   const hasRpcSwitchPrompt =
     displayChangeRpcPopup && Boolean(switchToRpc || switchToHiveEngineRpc);
   const hasHiveRpcSwitchPrompt = displayChangeRpcPopup && Boolean(switchToRpc);
@@ -881,11 +849,17 @@ const UnlockedApp = ({
     !needsHiveActiveAccount ||
     !!activeHiveAccount?.name;
   const isActiveRpcReady = !!activeRpc?.uri && activeRpc.uri !== 'NULL';
+  const isStartupRpcReady =
+    !needsHiveStartupData || hasHiveRpcSwitchPrompt || isActiveRpcReady;
+  const isStartupHiveReferenceDataReady =
+    !needsHiveStartupData ||
+    hasRpcSwitchPrompt ||
+    (appStatus.priceLoaded && appStatus.globalPropertiesLoaded);
 
   const showStartupSplash =
     !isAppReady ||
-    (displaySplashscreen && !hasRpcSwitchPrompt) ||
-    (!isActiveRpcReady && !hasHiveRpcSwitchPrompt) ||
+    !isStartupRpcReady ||
+    !isStartupHiveReferenceDataReady ||
     !isStartupActiveAccountReady;
 
   if (showStartupSplash) {

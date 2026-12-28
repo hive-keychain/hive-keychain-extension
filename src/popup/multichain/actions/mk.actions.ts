@@ -1,4 +1,5 @@
 import { MultichainActionType } from '@popup/multichain/actions/action-type.enum';
+import { AppThunk } from '@popup/multichain/actions/interfaces';
 import { VaultKey } from '@reference-data/vault-message-key.enum';
 import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import VaultUtils from 'src/utils/vault.utils';
@@ -13,13 +14,11 @@ export const setMk = (mk: string, sendMk: boolean) => {
   };
 };
 
-export const forgetMk = () => {
-  void import('src/utils/encrypted-local-storage.utils').then(
-    (encryptedLocalStorage) => encryptedLocalStorage.default.clearCache(),
-  );
-  VaultUtils.removeFromVault(VaultKey.__MK);
-  return {
+export const forgetMk = (): AppThunk => async (dispatch) => {
+  EncryptedLocalStorageUtils.clearCache();
+  await VaultUtils.removeMasterPassword();
+  dispatch({
     type: MultichainActionType.SET_MK,
     payload: '',
-  };
+  });
 };

@@ -79,12 +79,15 @@ export const TextAreaComponent = React.forwardRef(
       event.stopPropagation();
       event.preventDefault();
 
-      const pastedData = (event as any).nativeEvent.clipboardData
+      const pastedData: string = (event as any).nativeEvent.clipboardData
         .getData('Text')
         .trim();
 
       if (props.useChips) {
-        const newChips = [...chips, ...pastedData.trim().split(' ')];
+        const pastedWords = pastedData
+          .split(/\s+/)
+          .filter((word) => word.length > 0);
+        const newChips = [...chips, ...pastedWords];
         setChips(newChips);
         props.onChange(newChips);
       } else {

@@ -8,13 +8,17 @@ import { resetAccount } from 'src/popup/hive/actions/account.actions';
 import { resetActiveAccount } from 'src/popup/hive/actions/active-account.actions';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
-export const resetKeychain = (): AppThunk => async (dispatch) => {
+export const clearDecryptedWalletState = (): AppThunk => (dispatch) => {
   dispatch(resetAccount());
+  dispatch(resetActiveAccount());
   dispatch(resetEvmState());
   EvmWalletUtils.invalidateRebuildAccountsCache();
+};
+
+export const resetKeychain = (): AppThunk => async (dispatch) => {
+  dispatch(clearDecryptedWalletState());
   dispatch(setHasFinishedSignup(false));
-  dispatch(forgetMk());
-  dispatch(resetActiveAccount());
+  await dispatch(forgetMk());
   await dispatch(resetChain());
   await LocalStorageUtils.clearLocalStorage();
 };

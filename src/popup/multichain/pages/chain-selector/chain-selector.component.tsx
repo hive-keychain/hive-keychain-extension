@@ -27,7 +27,6 @@ import { PageTitleComponent } from 'src/common-ui/page-title/page-title.componen
 import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
-import Logger from 'src/utils/logger.utils';
 interface ChainSelectorProps {
   hideTitle?: boolean;
 }
@@ -244,14 +243,7 @@ const ChainSelector = ({
       selectedChain.type === ChainType.EVM &&
       !(selectedChain as EvmChain).isCustom
     ) {
-      try {
-        await EvmLightNodeUtils.registerLocalAddresses(selectedChain.chainId);
-      } catch (error) {
-        Logger.error(
-          'Error while registering EVM address with light node',
-          error,
-        );
-      }
+      await EvmLightNodeUtils.reconcileRegistrationState();
     }
     await init();
     await selectChain(selectedChain);

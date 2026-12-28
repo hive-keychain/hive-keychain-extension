@@ -26,8 +26,11 @@ import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import React, { useEffect, useState } from 'react';
 import { LoadingComponent } from 'src/common-ui/loading/loading.component';
 import { CommunicationUtils } from 'src/utils/communication.utils';
+import {
+  claimEvmDialogApproval,
+  reportFailedEvmDialogApproval,
+} from '@dialog/evm/requests/claim-dialog-approval';
 import { I18nUtils } from 'src/utils/i18n.utils';
-import Logger from 'src/utils/logger.utils';
 interface Props {
   request: EvmRequest<AddChainRequest>;
   data: EvmRequestMessage;
@@ -213,11 +216,13 @@ export const AddChain = (props: Props) => {
       value: displayChain?.mainToken ?? nativeCurrencySymbol,
       type: EvmInputDisplayType.STRING,
     });
+    const displayedRpcUrls = getUniqueRpcUrls([
+      ...(displayChain?.rpcs.map((rpc) => rpc.url) ?? validDappRpcUrls),
+      ...validDappRpcUrls,
+    ]);
     fields.otherFields.push({
       name: 'evm_chain_rpcs',
-      value: (displayChain?.rpcs ?? getRpcs(validDappRpcUrls))
-        .map((rpc) => rpc.url)
-        .join(', '),
+      value: displayedRpcUrls.join(', '),
       type: EvmInputDisplayType.LONG_TEXT,
     });
 
@@ -230,27 +235,34 @@ export const AddChain = (props: Props) => {
     }, 250);
   };
 
+  const applyChainApproval = async (apply: () => Promise<void>) => {
+    const source = data.dappInfo.requestSource;
+    if (!(await claimEvmDialogApproval(source, request.request_id))) {
+      throw new Error(I18nUtils.getMessage('bgd_auth_canceled'));
+    }
+    try {
+      await apply();
+    } catch {
+      await reportFailedEvmDialogApproval(source, request.request_id);
+      return;
+    }
+    sendSuccessResponse();
+  };
+
   const addDefaultChain = async () => {
     if (defaultChainToAdd) {
       const validDappRpcUrls = await getValidDappRpcUrls();
       assertHasValidRpcUrls(validDappRpcUrls);
-      await ChainUtils.addChainToSetupChains(defaultChainToAdd);
-      await EvmRpcUtils.addCustomRpcsFromList(
-        validDappRpcUrls,
-        defaultChainToAdd,
-      );
-      if (defaultChainToAdd.isCustom !== true) {
-        try {
-          await EvmLightNodeUtils.registerLocalAddresses(
-            defaultChainToAdd.chainId,
-          );
-        } catch (error) {
-          Logger.error(
-            'Error while registering EVM address with light node',
-            error,
-          );
+      await applyChainApproval(async () => {
+        await ChainUtils.addChainToSetupChains(defaultChainToAdd);
+        await EvmRpcUtils.addCustomRpcsFromList(
+          validDappRpcUrls,
+          defaultChainToAdd,
+        );
+        if (defaultChainToAdd.isCustom !== true) {
+          await EvmLightNodeUtils.reconcileRegistrationState();
         }
-      }
+      });
     }
   };
 
@@ -258,7 +270,9 @@ export const AddChain = (props: Props) => {
     const chain = await ChainUtils.getChain<EvmChain>(addChainRequest.chainId);
     const validDappRpcUrls = await getValidDappRpcUrls();
     assertHasValidRpcUrls(validDappRpcUrls);
-    await EvmRpcUtils.addCustomRpcsFromList(validDappRpcUrls, chain);
+    await applyChainApproval(() =>
+      EvmRpcUtils.addCustomRpcsFromList(validDappRpcUrls, chain),
+    );
   };
 
   const sendSuccessResponse = () => {
@@ -313,10 +327,11 @@ export const AddChain = (props: Props) => {
         rpcs: getRpcs(rpcUrls),
       };
     }
-    await ChainUtils.addCustomChain(chainToSave);
-    await EvmRpcUtils.addCustomRpcsFromList(rpcUrls, chainToSave);
-    await EvmRpcUtils.setActiveRpc(chainToSave.rpcs[0], chainToSave);
-    sendSuccessResponse();
+    await applyChainApproval(async () => {
+      await ChainUtils.addCustomChain(chainToSave);
+      await EvmRpcUtils.addCustomRpcsFromList(rpcUrls, chainToSave);
+      await EvmRpcUtils.setActiveRpc(chainToSave.rpcs[0], chainToSave);
+    });
   };
 
   const handleConfirm = async () => {
@@ -325,8 +340,6 @@ export const AddChain = (props: Props) => {
     } else {
       await addDefaultChain();
     }
-
-    sendSuccessResponse();
   };
 
   if (isResolvingRequestedChain) {

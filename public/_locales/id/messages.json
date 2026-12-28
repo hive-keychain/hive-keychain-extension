@@ -4268,6 +4268,9 @@
   "portfolio_confirmation_to": {
     "message": "Ke"
   },
+  "portfolio_confirmation_estimated": {
+    "message": "Perkiraan"
+  },
   "portfolio_confirmation_to_account": {
     "message": "Ke akun"
   },
@@ -4553,6 +4556,17 @@
   "portfolio_assets": {
     "message": "Aset"
   },
+  "portfolio_by_account": {
+    "message": "Per akun"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Semua akun Hive"
+  },
+  "portfolio_evm_accounts": { "message": "Semua akun EVM" },
+  "portfolio_remove_account_filter": {
+    "message": "Hapus $1 dari filter akun",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Filter nama atau simbol"
   },
@@ -4736,6 +4750,10 @@
     "message": "Lihat transaksi",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Status transaksi tidak diketahui. Periksa riwayat akun Anda sebelum mengirim ulang.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Koneksi terputus. Silakan periksa jaringan Anda!",
     "description": "General word"
@@ -4823,6 +4841,10 @@
   "popup_html_logout": {
     "message": "Keluar",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "Kolom ini wajib diisi",
@@ -5279,6 +5301,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Impor dari kunci pribadi",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Tidak dapat membuka pengaturan karena tidak ada chain EVM yang tersedia.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Masukkan kunci pribadi akun EVM yang ingin Anda impor.",
@@ -6277,8 +6303,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "Transaksi ini mirip dengan yang sudah Anda proses. Bisa jadi berbahaya.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "Anda baru saja mengirim transaksi yang sama dari situs ini. Periksa statusnya sebelum mengirim lagi.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Dikirim pada $1",
@@ -6571,6 +6597,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "Lebih suka Keychain daripada dApps lama",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "Tanyakan dompet yang akan digunakan"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "Gunakan bawaan browser"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Pilih dompet untuk situs ini"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "Dompet yang tersedia"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "Ingat untuk situs ini"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Selalu utamakan Keychain pada dApp lama"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "Anda dapat mengubah opsi ini di Pengaturan → EVM → Kompatibilitas penyedia."
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "Pilihan situs yang disimpan"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Gunakan Keychain untuk login lama di situs ini"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "Hapus preferensi dompet"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Muat ulang untuk menerapkan pilihan Anda. Jika ekstensi lain mengendalikan penyedia lama, situs ini mungkin tetap menggunakan dompet tersebut."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "Tidak dapat menyimpan preferensi dompet Anda."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Gunakan pengaturan global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioritaskan penggunaan Keychain dibandingkan dompet lain di situs web yang tidak mencantumkan semua dompet yang tersedia.",
@@ -8290,7 +8355,7 @@
     "description": "Tombol di antara panel dari dan ke pada swap portofolio"
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Dompet ini tidak memiliki token."
+    "message": "Dompet ini tidak memiliki saldo yang bisa ditukar."
   },
   "portfolio_refresh": {
     "message": "Segarkan data portfolio"

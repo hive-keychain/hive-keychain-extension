@@ -1,12 +1,15 @@
 import {
   KeychainKeyTypesLC,
   KeychainRequest,
+  KeychainRequestTypes,
+  RequestSignBuffer,
 } from '@interfaces/keychain.interface';
 import { NoConfirm } from '@interfaces/no-confirm.interface';
 import { Rpc } from '@interfaces/rpc.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { getRequiredWifType } from 'src/utils/requests.utils';
+import { SignBufferMessageUtils } from 'src/utils/sign-buffer-message.utils';
 
 export const isWhitelisted = (
   arr: NoConfirm,
@@ -20,6 +23,14 @@ export const isWhitelisted = (
       !arr ||
       !data.username ||
       current_rpc.testnet
+    ) {
+      return false;
+    } else if (
+      data.type === KeychainRequestTypes.signBuffer &&
+      SignBufferMessageUtils.isHiveTransactionMessage(
+        (data as RequestSignBuffer).message,
+        current_rpc,
+      )
     ) {
       return false;
     } else {

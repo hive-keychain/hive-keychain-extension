@@ -1,3 +1,4 @@
+import { signTypedData, SignTypedDataVersion } from '@metamask/eth-sig-util';
 import {
   EvmAccount,
   EvmAccountSource,
@@ -13,6 +14,7 @@ jest.mock('@metamask/eth-sig-util', () => ({
   personalSign: jest.fn(),
   recoverPersonalSignature: jest.fn(),
   signTypedData: jest.fn(),
+  SignTypedDataVersion: { V1: 'V1', V4: 'V4' },
 }));
 
 jest.mock('@popup/evm/utils/ethers.utils', () => ({
@@ -53,6 +55,30 @@ const account = {
 const encodeJson = (value: unknown) => {
   return `0x${Buffer.from(JSON.stringify(value), 'utf8').toString('hex')}`;
 };
+
+describe('EvmRequestsUtils.signData', () => {
+  it('returns null without signing a malformed boolean', async () => {
+    const message = JSON.stringify({
+      types: { Permit: [{ name: 'allowed', type: 'bool' }] },
+      primaryType: 'Permit',
+      domain: {},
+      message: { allowed: 'false' },
+    });
+
+    await expect(
+      EvmRequestsUtils.signData(
+        '0x' + '11'.repeat(32),
+        message,
+        SignTypedDataVersion.V4,
+      ),
+    ).resolves.toBeNull();
+    expect(signTypedData).not.toHaveBeenCalled();
+    expect(mockLoggerError).toHaveBeenCalledWith(
+      'Error in signData',
+      expect.objectContaining({ message: expect.stringContaining('boolean') }),
+    );
+  });
+});
 
 describe('EvmRequestsUtils.decryptMessage', () => {
   beforeEach(() => {

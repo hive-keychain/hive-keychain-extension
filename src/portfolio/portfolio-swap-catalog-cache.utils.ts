@@ -6,6 +6,7 @@ import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
 
 const PORTFOLIO_SWAP_CATALOG_TTL_MS = 60 * 60 * 1000;
+const PORTFOLIO_SWAP_CATALOG_FAILURE_COOLDOWN_MS = 60 * 1000;
 const PORTFOLIO_SWAP_CATALOG_CACHE_VERSION = 1;
 const BASE64_CHUNK_SIZE = 32_768;
 
@@ -23,6 +24,34 @@ interface StoredPortfolioSwapCatalogCachePayload {
 }
 
 let refreshPromise: Promise<PortfolioAvailableAssetsResponse> | null = null;
+
+const getEmptySwapCatalogResponse = (): PortfolioAvailableAssetsResponse => ({
+  mode: 'swap',
+  direction: null,
+  sourceAssetId: null,
+  assets: [],
+  chains: {},
+});
+
+const getLastRefreshFailureAt = async (): Promise<number | null> => {
+  const value = await LocalStorageUtils.getValueFromLocalStorage(
+    LocalStorageKeyEnum.PORTFOLIO_SWAP_CATALOG_LAST_FAILURE_AT,
+  );
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+};
+
+const saveLastRefreshFailureAt = async (
+  value: number | null,
+): Promise<void> => {
+  try {
+    await LocalStorageUtils.saveValueInLocalStorage(
+      LocalStorageKeyEnum.PORTFOLIO_SWAP_CATALOG_LAST_FAILURE_AT,
+      value,
+    );
+  } catch (error) {
+    Logger.error('Unable to cache portfolio swap catalog failure time', error);
+  }
+};
 
 const parseSwapCatalogResponse = (
   value: unknown,
@@ -180,10 +209,26 @@ const refreshSwapCatalog = (): Promise<PortfolioAvailableAssetsResponse> => {
     return refreshPromise;
   }
 
-  const requestPromise = PortfolioApiUtils.listAvailableAssets({ mode: 'swap' })
-    .then(async (response) => {
+  const requestPromise = (async () => {
+    const lastRefreshFailureAt = await getLastRefreshFailureAt();
+    const timeSinceLastFailure =
+      lastRefreshFailureAt === null ? null : Date.now() - lastRefreshFailureAt;
+    if (
+      timeSinceLastFailure !== null &&
+      timeSinceLastFailure >= 0 &&
+      timeSinceLastFailure < PORTFOLIO_SWAP_CATALOG_FAILURE_COOLDOWN_MS
+    ) {
+      const cached = await getCachedSwapCatalog();
+      return cached?.response ?? getEmptySwapCatalogResponse();
+    }
+
+    try {
+      const response = await PortfolioApiUtils.listAvailableAssets({
+        mode: 'swap',
+      });
       const validResponse = parseSwapCatalogResponse(response);
       if (!validResponse) {
+        await saveLastRefreshFailureAt(Date.now());
         const cached = await getCachedSwapCatalog();
         const emptyResponse: PortfolioAvailableAssetsResponse = {
           ...response,
@@ -211,11 +256,15 @@ const refreshSwapCatalog = (): Promise<PortfolioAvailableAssetsResponse> => {
       } catch (error) {
         Logger.error('Unable to cache portfolio swap catalog', error);
       }
+      await saveLastRefreshFailureAt(null);
       return validResponse;
-    })
-    .finally(() => {
-      refreshPromise = null;
-    });
+    } catch (error) {
+      await saveLastRefreshFailureAt(Date.now());
+      throw error;
+    }
+  })().finally(() => {
+    refreshPromise = null;
+  });
 
   refreshPromise = requestPromise;
   return requestPromise;

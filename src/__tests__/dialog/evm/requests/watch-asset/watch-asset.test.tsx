@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { WatchAsset } from '@dialog/evm/requests/watch-asset/watch-asset';
+import {
+  claimEvmDialogApproval,
+  reportFailedEvmDialogApproval,
+} from '@dialog/evm/requests/claim-dialog-approval';
 import { EVMSmartContractType } from '@popup/evm/interfaces/evm-tokens.interface';
 import { EvmChainUtils } from '@popup/evm/utils/evm-chain.utils';
 import { EvmTokensUtils } from '@popup/evm/utils/evm-tokens.utils';
@@ -17,6 +21,10 @@ import { CommunicationUtils } from 'src/utils/communication.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
+jest.mock('@dialog/evm/requests/claim-dialog-approval', () => ({
+  claimEvmDialogApproval: jest.fn(),
+  reportFailedEvmDialogApproval: jest.fn(),
+}));
 jest.mock('src/dialog/evm/evm-operation/evm-operation', () => ({
   EvmOperation: ({
     bottomPanel,
@@ -84,6 +92,7 @@ const data = {
 describe('WatchAsset', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(claimEvmDialogApproval).mockResolvedValue(true);
     I18nUtils.getMessage = jest.fn(
       (key: string, params?: string[]) =>
         params?.length ? `${key}:${params.join(',')}` : key,
@@ -179,6 +188,33 @@ describe('WatchAsset', () => {
         result: true,
       },
     });
+  });
+
+  it('reports a token save failure after claiming the approval', async () => {
+    jest.mocked(EvmTokensUtils.addCustomToken).mockRejectedValueOnce(
+      new Error('Token storage unavailable'),
+    );
+    const source = {
+      tab: data.tab,
+      frameId: 0,
+      origin: data.dappInfo.origin,
+      documentIdentity: 'isolated-document',
+      lifecycleId: 'lifecycle',
+    };
+    render(<WatchAsset request={request} data={{
+      ...data,
+      dappInfo: { ...data.dappInfo, requestSource: source },
+    }} afterCancel={jest.fn()} />);
+
+    await waitUntilConfirmEnabled();
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+
+    await waitFor(() => {
+      expect(reportFailedEvmDialogApproval).toHaveBeenCalledWith(source, request.request_id);
+    });
+    expect(claimEvmDialogApproval).toHaveBeenCalledTimes(1);
+    expect(EvmTokensUtils.addCustomToken).toHaveBeenCalledTimes(1);
+    expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
   });
 
   it('confirms a token that is already saved without writing it again', async () => {

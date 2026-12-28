@@ -906,7 +906,7 @@ describe('evm-tokens.utils proxy metadata tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 
@@ -956,7 +956,7 @@ describe('evm-tokens.utils proxy metadata tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
 
@@ -1491,6 +1491,7 @@ describe('evm-tokens.utils proxy metadata tests:\n', () => {
       expect.objectContaining({
         contractAddress: '0x00000000000000000000000000000000000000AA',
         coingeckoId: 'usd-coin',
+        isUserDefinedMetadata: true,
       }),
     ]);
   });

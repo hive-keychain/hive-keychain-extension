@@ -1,4 +1,5 @@
 import { EvmServiceWorker } from '@background/evm/evm-service-worker';
+import { registerLegacyWalletPicker } from '@background/evm/legacy-wallet-picker';
 import { HiveServiceWorker } from '@background/hive/hive-service-worker';
 import MkModule from '@background/hive/modules/mk.module';
 import {
@@ -8,7 +9,6 @@ import {
 import { SidePanelToolbarLifecycle } from '@background/multichain/side-panel-toolbar.lifecycle';
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import { ExtensionUiLifecycle } from '@background/multichain/extension-ui.lifecycle';
-import { PortfolioSwapCatalogCacheModule } from '@background/portfolio-swap-catalog-cache.module';
 import VaultModule from '@background/vault.module';
 import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import { VaultCommand, VaultKey } from '@reference-data/vault-message-key.enum';
@@ -23,10 +23,10 @@ import { SidePanelPreferenceUtils } from 'src/utils/side-panel-preference.utils'
 Object.assign(global, { contextType: 'service_worker' });
 
 void I18nUtils.initLanguageFromStorage();
+PendingRequestLifecycle.register();
+registerLegacyWalletPicker();
 HiveServiceWorker.initializeServiceWorker();
 EvmServiceWorker.initializeServiceWorker();
-PortfolioSwapCatalogCacheModule.start();
-PendingRequestLifecycle.register();
 
 const syncSidePanelStartupSettings = () => {
   void SidePanelPreferenceUtils.syncSidePanelStartupSettings();
@@ -110,8 +110,13 @@ const chromeMessageHandler = (
       return true;
     case VaultCommand.REMOVE_VALUE:
       if (!process.env.IS_FIREFOX) return false;
-      MkModule.lock();
-      sendResponse(true);
+      void Promise.resolve(MkModule.lock()).then(
+        () => sendResponse(true),
+        (error) => {
+          Logger.error('Unable to lock the wallet', error);
+          sendResponse(false);
+        },
+      );
       return true;
   }
   return false;

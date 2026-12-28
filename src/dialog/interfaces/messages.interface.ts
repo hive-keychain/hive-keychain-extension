@@ -20,6 +20,7 @@ export type HiveRequestMessage = {
   hiveEngineConfig: HiveEngineConfig;
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: DialogQueueMessage[];
 };
 
@@ -31,6 +32,7 @@ export type EvmRequestMessage = {
   accounts?: EvmAccountPublic[];
   queueSize?: number;
   queuePosition?: number;
+  restored?: boolean;
   queue?: DialogQueueMessage[];
 };
 

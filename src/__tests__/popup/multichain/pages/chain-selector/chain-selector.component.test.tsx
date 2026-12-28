@@ -184,7 +184,7 @@ describe('ChainSelectorPageComponent', () => {
       .mockResolvedValue([fallbackChain, polygon]);
     jest.spyOn(ChainUtils, 'addChainToSetupChains').mockResolvedValue(undefined);
     const registerSpy = jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined);
 
     customRender(<ChainSelectorPageComponent hideTitle />, {
@@ -200,7 +200,7 @@ describe('ChainSelectorPageComponent', () => {
       expect(ChainUtils.addChainToSetupChains).toHaveBeenCalledWith(
         expect.objectContaining({ chainId: '0x89' }),
       );
-      expect(registerSpy).toHaveBeenCalledWith('0x89');
+      expect(registerSpy).toHaveBeenCalledTimes(1);
     });
 
     registerSpy.mockClear();

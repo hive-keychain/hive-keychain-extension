@@ -52,7 +52,7 @@ describe('deleting a Hive account', () => {
 
   it('shows the delete button for the last Hive account and resets Keychain when nothing else remains', async () => {
     const user = userEvent.setup();
-    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(undefined);
+    jest.spyOn(VaultUtils, 'removeFromVault').mockResolvedValue(true);
     jest
       .spyOn(LocalStorageUtils, 'clearLocalStorage')
       .mockResolvedValue(undefined);

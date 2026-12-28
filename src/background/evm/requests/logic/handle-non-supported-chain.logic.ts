@@ -16,9 +16,9 @@ import {
 } from '@reference-data/dialog-feedback.constants';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
 import { CommunicationUtils } from 'src/utils/communication.utils';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 import Logger from 'src/utils/logger.utils';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 export const handleNonSupportedChain = async (
@@ -39,11 +39,7 @@ export const handleNonSupportedChain = async (
       error: ProviderRpcErrorList.invalidMethodParams,
     },
   };
-  CommunicationUtils.tabsSendMessage(
-    tab,
-    message,
-    getPendingRequestMessageOptions(source),
-  );
+  await DocumentResponseUtils.send(source, message);
 
   const callback = async () => {
     CommunicationUtils.runtimeSendMessage({
@@ -73,6 +69,8 @@ export const handleNonSupportedChain = async (
       origin,
       frameId: source?.frameId,
       documentId: source?.documentId,
+      documentIdentity: source?.documentIdentity,
+      lifecycleId: source?.lifecycleId,
     });
   };
   createOrUpdateDialog(callback, requestHandler);

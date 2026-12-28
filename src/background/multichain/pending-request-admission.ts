@@ -1,8 +1,10 @@
 import {
   PendingRequestChain,
   PendingRequestSource,
+  hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
+import { PendingRequestStorageUtils } from '@background/multichain/pending-request-storage.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
@@ -13,8 +15,11 @@ export const PENDING_REQUEST_LIMITS = {
   perOriginAndMethod: 5,
 } as const;
 
+export const MAX_PENDING_PAYLOAD_BYTES = 2 * 1024 * 1024;
+
 export type PendingRequestAdmissionReason =
   | 'request_pending'
+  | 'request_cancelled'
   | 'request_limit';
 
 type PendingRequestCandidate = {
@@ -59,8 +64,10 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
       LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
     ),
   ]);
-  const hiveRequests = hiveHandler?.requestsData ?? [];
-  const evmRequests = evmHandler?.requestsData ?? [];
+  const hiveRequests =
+    PendingRequestStorageUtils.getStoredRequestEntries(hiveHandler) ?? [];
+  const evmRequests =
+    PendingRequestStorageUtils.getStoredRequestEntries(evmHandler) ?? [];
 
   return [
     ...hiveRequests.map((requestData: any) => ({
@@ -74,7 +81,8 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
           frameId: 0,
           origin: getLegacyOrigin('hive', requestData.domain),
         } as PendingRequestSource),
-      byteSize: null,
+      byteSize:
+        typeof requestData.byteSize === 'number' ? requestData.byteSize : 0,
       arrivalOrder: requestData.arrivalOrder ?? requestData.request_id,
     })),
     ...evmRequests.map((requestData: any) => ({
@@ -90,10 +98,36 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
             requestData.dappInfo?.origin ??
             getLegacyOrigin('evm', requestData.dappInfo?.domain),
         } as PendingRequestSource),
-      byteSize: null,
+      byteSize:
+        typeof requestData.byteSize === 'number' ? requestData.byteSize : 0,
       arrivalOrder: requestData.arrivalOrder ?? requestData.request_id,
     })),
-  ];
+  ].filter((request) => hasPendingRequestDocumentIdentity(request.source));
+};
+
+const countsTowardPendingPayloadBudget = (
+  chain: PendingRequestChain,
+  method: string,
+) => !(chain === 'hive' && method === 'signBuffer');
+
+const hasExceededPendingPayloadBudget = (
+  requests: StoredPendingRequest[],
+  candidate: PendingRequestCandidate,
+) => {
+  if (
+    candidate.byteSize === null ||
+    !countsTowardPendingPayloadBudget(candidate.chain, candidate.method)
+  ) {
+    return false;
+  }
+
+  const storedBytes = requests.reduce((sum, request) => {
+    if (!countsTowardPendingPayloadBudget(request.chain, request.method)) {
+      return sum;
+    }
+    return sum + (request.byteSize ?? 0);
+  }, 0);
+  return storedBytes + candidate.byteSize > MAX_PENDING_PAYLOAD_BYTES;
 };
 
 const getNextArrivalOrder = (requests: StoredPendingRequest[]) =>
@@ -137,26 +171,37 @@ const hasReachedLimit = (
 const admit = async (
   candidate: PendingRequestCandidate,
   persist: (arrivalOrder: number) => Promise<void>,
+  isCurrent = () => true,
 ): Promise<PendingRequestAdmissionResult> =>
   enqueueAdmission(async () => {
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
+    const maxBytes = RequestPayloadUtils.getMaxRequestBytes(
+      candidate.chain,
+      candidate.method,
+    );
     if (
       candidate.byteSize === null ||
-      candidate.byteSize > RequestPayloadUtils.MAX_REQUEST_BYTES
+      (maxBytes !== null && candidate.byteSize > maxBytes)
     ) {
       return { accepted: false, reason: 'request_limit' };
     }
 
     const requests = await getStoredPendingRequests();
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     if (requests.some((request) => isDuplicate(request, candidate))) {
       return { accepted: false, reason: 'request_pending' };
     }
-    if (hasReachedLimit(requests, candidate)) {
+    if (
+      hasReachedLimit(requests, candidate) ||
+      hasExceededPendingPayloadBudget(requests, candidate)
+    ) {
       return { accepted: false, reason: 'request_limit' };
     }
 
     const arrivalOrder = getNextArrivalOrder(requests);
     await persist(arrivalOrder);
+    if (!isCurrent()) return { accepted: false, reason: 'request_cancelled' };
     return { accepted: true, arrivalOrder };
   });
 
-export const PendingRequestAdmission = { admit };
+export const PendingRequestAdmission = { admit, enqueue: enqueueAdmission };

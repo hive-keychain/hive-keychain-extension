@@ -269,31 +269,37 @@ describe('porfolio.utils', () => {
       jest.restoreAllMocks();
     });
 
-    it('configures Hive and Hive-Engine APIs from stored CURRENT_RPC when present', async () => {
+    it('configures the Hive RPC and selected Hive Engine RPC from storage', async () => {
       const rpc = { uri: 'https://saved.rpc', testnet: false };
+      const hiveEngineConfig = {
+        rpc: 'https://engine.hive.pizza',
+        accountHistoryApi: 'https://history.hive-engine.com',
+        mainnet: 'ssc-mainnet-hive',
+        maxSpread: 100,
+      };
       jest
         .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
-        .mockResolvedValue(rpc);
+        .mockImplementation(async (key) => {
+          if (key === LocalStorageKeyEnum.CURRENT_RPC) return rpc;
+          if (key === LocalStorageKeyEnum.HIVE_ENGINE_ACTIVE_CONFIG) {
+            return hiveEngineConfig;
+          }
+          return undefined;
+        });
       const setRpc = jest.spyOn(HiveTxUtils, 'setRpc').mockResolvedValue(undefined);
       const setActiveApi = jest
         .spyOn(HiveEngineConfigUtils, 'setActiveApi')
-        .mockImplementation();
-      const setHistory = jest
-        .spyOn(HiveEngineConfigUtils, 'setActiveAccountHistoryApi')
         .mockImplementation();
 
       await PortfolioUtils.loadAndSetRPCsAndApis();
 
       expect(setRpc).toHaveBeenCalledWith(rpc);
-      expect(setActiveApi).toHaveBeenCalledWith(Config.hiveEngine.rpc);
-      expect(setHistory).toHaveBeenCalledWith(Config.hiveEngine.accountHistoryApi);
+      expect(setActiveApi).toHaveBeenCalledWith(hiveEngineConfig.rpc);
     });
 
     it('falls back to Config.rpc.DEFAULT when no RPC is stored', async () => {
       jest.spyOn(LocalStorageUtils, 'getValueFromLocalStorage').mockResolvedValue(undefined);
       const setRpc = jest.spyOn(HiveTxUtils, 'setRpc').mockResolvedValue(undefined);
-      jest.spyOn(HiveEngineConfigUtils, 'setActiveApi').mockImplementation();
-      jest.spyOn(HiveEngineConfigUtils, 'setActiveAccountHistoryApi').mockImplementation();
 
       await PortfolioUtils.loadAndSetRPCsAndApis();
 

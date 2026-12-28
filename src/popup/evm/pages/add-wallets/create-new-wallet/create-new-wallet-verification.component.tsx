@@ -7,6 +7,7 @@ import {
 } from '@popup/evm/interfaces/wallet.interface';
 import { EvmAccountUtils } from '@popup/evm/utils/evm-account.utils';
 import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
+import { ChainUtils } from '@popup/multichain/utils/chain.utils';
 import { EvmWalletSetupTabUtils } from '@popup/evm/utils/evm-wallet-setup-tab.utils';
 import { EvmWalletUtils } from '@popup/evm/utils/wallet.utils';
 import {
@@ -125,13 +126,8 @@ const CreateNewWalletVerification = ({
       };
       await EvmWalletUtils.addSeedAndAccounts(wallet, [account], mk, nickname);
 
-      if (!chain.isCustom) {
-        await EvmLightNodeUtils.registerAddress(
-          chain.chainId,
-          wallet.address,
-          true,
-        );
-      }
+      await ChainUtils.addChainToSetupChains(chain);
+      await EvmLightNodeUtils.reconcileRegistrationState();
 
       const rebuiltAccounts =
         await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);

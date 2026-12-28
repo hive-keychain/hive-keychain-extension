@@ -21,6 +21,7 @@ import KeychainifyUtils from 'src/utils/keychainify.utils';
 import Logger from 'src/utils/logger.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
+import { DocumentLifecycle } from 'src/content-scripts/document-lifecycle.utils';
 
 export const cancelPreviousRequest = (prevReq: KeychainRequest) => {
   const response = {
@@ -34,17 +35,21 @@ export const cancelPreviousRequest = (prevReq: KeychainRequest) => {
   sendResponse(response);
 };
 
-export const sendRequestToBackground = (
+export const sendRequestToBackground = async (
   req: KeychainRequest,
-  chrome: typeof globalThis.chrome,
+  lifecycle: DocumentLifecycle,
 ) => {
   const message = {
     command: BackgroundCommand.SEND_REQUEST,
     request: req,
     domain: getWindowHostname(),
     request_id: req.request_id,
+    documentIdentity: lifecycle.documentIdentity,
   } as const;
-  const payloadSize = RequestPayloadUtils.getRequestPayloadSize(message);
+  const payloadSize = RequestPayloadUtils.getRequestPayloadSize(
+    message,
+    RequestPayloadUtils.getMaxRequestBytes('hive', req.type),
+  );
   if (payloadSize.byteSize === null) {
     sendIncompleteDataResponse(req, 'Invalid request.');
     return;
@@ -61,12 +66,25 @@ export const sendRequestToBackground = (
     return;
   }
 
-  CommunicationUtils.runtimeSendMessage(message);
+  if (
+    !(await lifecycle.sendWithConnection((lifecycleId) => {
+      void CommunicationUtils.runtimeSendMessage({ ...message, lifecycleId });
+    }))
+  ) {
+    sendResponse({
+      success: false,
+      error: 'ignored',
+      result: null,
+      message: 'Request cancelled.',
+      data: { ...req, redirect_uri: undefined },
+      request_id: req.request_id,
+    });
+  }
 };
 
 export const sendEvmRequestToBackground = async (
   req: EvmRequest,
-  chrome: typeof globalThis.chrome,
+  lifecycle: DocumentLifecycle,
 ) => {
   const link = document.querySelector("link[rel='icon']");
   const origin = getWindowOrigin();
@@ -85,8 +103,14 @@ export const sendEvmRequestToBackground = async (
         ) ?? '',
     },
     request_id: req.request_id,
+    documentIdentity: lifecycle.documentIdentity,
   } as KeychainEvmRequestWrapper;
-  if (!RequestPayloadUtils.getRequestPayloadSize(message).isValid) {
+  if (
+    !RequestPayloadUtils.getRequestPayloadSize(
+      message,
+      RequestPayloadUtils.getMaxRequestBytes('evm', req.method),
+    ).isValid
+  ) {
     sendErrorToEvm({
       requestId: req.request_id,
       request_id: req.request_id,
@@ -95,7 +119,17 @@ export const sendEvmRequestToBackground = async (
     return;
   }
 
-  CommunicationUtils.runtimeSendMessage(message);
+  if (
+    !(await lifecycle.sendWithConnection((lifecycleId) => {
+      void CommunicationUtils.runtimeSendMessage({ ...message, lifecycleId });
+    }))
+  ) {
+    sendErrorToEvm({
+      requestId: req.request_id,
+      request_id: req.request_id,
+      error: ProviderRpcErrorList.disconnected,
+    });
+  }
 };
 export const sendEvmChainToBackground = async (
   chainData: string | { chainId: string | null } | null,

@@ -13,6 +13,7 @@ type Props = {
   quote: PortfolioQuote;
   isSelected: boolean;
   isExecutable?: boolean;
+  isProvisional?: boolean;
   onSelect: () => void;
 };
 
@@ -20,8 +21,10 @@ export const PortfolioQuoteCard = ({
   quote,
   isSelected,
   isExecutable = true,
+  isProvisional = false,
   onSelect,
 }: Props) => {
+  const showExecutionUnavailable = !isExecutable && !isProvisional;
   const detailRows = PortfolioQuoteDisplayUtils.getPortfolioQuoteDetailRows(quote);
   const providerLabel =
     quote.providerName ||
@@ -42,7 +45,7 @@ export const PortfolioQuoteCard = ({
       role="button"
       tabIndex={0}
       className={`portfolio-quote-card ${isSelected ? 'selected' : ''} ${
-        isExecutable ? '' : 'not-executable'
+        showExecutionUnavailable ? 'not-executable' : ''
       }`}
       onClick={onSelect}
       onKeyDown={(event) => {
@@ -63,7 +66,7 @@ export const PortfolioQuoteCard = ({
           <div className="portfolio-quote-card__provider-text">
             <strong>{providerLabel}</strong>
             <PortfolioKycChip kyc={quote.kyc} />
-            {!isExecutable ? (
+            {showExecutionUnavailable ? (
               <small>
                 {I18nUtils.getMessage('portfolio_quote_not_executable')}
               </small>

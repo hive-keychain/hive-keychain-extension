@@ -82,7 +82,37 @@ export const resolveVisiblePortfolioSections = (
   return sections;
 };
 
+const canExecuteDeferredKeychainSwapQuote = (
+  quote: PortfolioQuote,
+): boolean => {
+  if (quote.provider !== 'keychain_swap' || quote.executionType !== 'in_app') {
+    return false;
+  }
+
+  const metadata = quote.routeMetadata;
+  if (!metadata) {
+    return false;
+  }
+
+  const steps = metadata.steps;
+  const account = metadata.account;
+  const slippage = metadata.slippage;
+
+  return (
+    Array.isArray(steps) &&
+    steps.length > 0 &&
+    typeof account === 'string' &&
+    account.trim().length > 0 &&
+    typeof slippage === 'number' &&
+    Number.isFinite(slippage)
+  );
+};
+
 export const canExecutePortfolioQuote = (quote: PortfolioQuote): boolean => {
+  if (canExecuteDeferredKeychainSwapQuote(quote)) {
+    return true;
+  }
+
   if (quote.executionType === 'in_app') {
     return Boolean(quote.transaction);
   }
@@ -427,6 +457,34 @@ export const shouldSchedulePortfolioSwapQuoteAutoRefresh = (
 
 const getBaseUrl = () => (process.env.PORTFOLIO_API_URL ?? '').replace(/\/+$/, '');
 
+/** Aggregator URL a browser tab must open so the provider sees this API as Referer. */
+export const buildPortfolioExecutionRedirectTabUrl = (
+  executionId: string,
+): string | null => {
+  const baseUrl = getBaseUrl();
+  const id = executionId.trim();
+  if (!baseUrl || !id) {
+    return null;
+  }
+
+  return `${baseUrl}/executions/${encodeURIComponent(id)}/redirect`;
+};
+
+/**
+ * Tab URL for a redirect checkout.
+ * A stored execution URL is opened through the aggregator redirect, not directly.
+ */
+export const resolvePortfolioCheckoutTabUrl = (
+  execution: PortfolioExecution,
+  quote?: PortfolioQuote,
+): string | null => {
+  if (resolveSafePortfolioExternalUrl(execution.redirectUrl)) {
+    return buildPortfolioExecutionRedirectTabUrl(execution.id);
+  }
+
+  return resolvePortfolioExecutionRedirectUrl(execution, quote);
+};
+
 /** Dev-only geo spoof for portfolio API bans. Never sent outside development builds. */
 const getDevGeoCountryHeaderValue = (): string | undefined => {
   if (process.env.NODE_ENV !== 'development') {
@@ -507,6 +565,9 @@ const listAvailableAssets = async (params: {
   const searchParams = new URLSearchParams({
     mode: params.mode,
   });
+  if (params.mode === 'swap') {
+    searchParams.set('clientCatalog', 'lazy-v1');
+  }
   if (params.direction) {
     searchParams.set('direction', params.direction);
   }
@@ -681,6 +742,8 @@ export const PortfolioApiUtils = {
   markSubmitted,
   resolveExecutablePortfolioQuoteId,
   resolvePortfolioAmountQuoteError,
+  buildPortfolioExecutionRedirectTabUrl,
+  resolvePortfolioCheckoutTabUrl,
   resolvePortfolioExecutionRedirectUrl,
   resolveSafePortfolioExternalUrl,
   resolvePortfolioQuoteAmountHint,

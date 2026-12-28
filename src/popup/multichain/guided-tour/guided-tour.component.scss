@@ -29,6 +29,11 @@
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72);
 }
 
+.guided-tour-root.pass-through .guided-tour-highlight,
+.guided-tour-root.theme.dark.pass-through .guided-tour-highlight {
+  box-shadow: none;
+}
+
 .guided-tour-tooltip {
   position: fixed;
   pointer-events: auto;

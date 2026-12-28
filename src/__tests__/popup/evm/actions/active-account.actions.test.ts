@@ -79,7 +79,7 @@ describe('EVM active-account.actions (custom chain)', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     jest
-      .spyOn(EvmLightNodeUtils, 'registerAddress')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined);
     jest.spyOn(EvmLightNodeUtils, 'getDiscoveredTokens').mockResolvedValue({
       address: wallet.address,
@@ -135,7 +135,7 @@ describe('EVM active-account.actions (custom chain)', () => {
 
     await store.dispatch<any>(loadEvmActiveAccount(customEvmChain, wallet));
 
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredTokens).not.toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredNfts).not.toHaveBeenCalled();
     expect(
@@ -248,7 +248,7 @@ describe('EVM active-account.actions (custom chain)', () => {
     await store.dispatch<any>(loadEvmActiveAccount(baseEvmChain, wallet));
 
     expect(getDiscoveredTokensSpy).toHaveBeenCalled();
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
   });
 
   it('loadEvmActiveAccount uses Light Node for default chains', async () => {
@@ -259,7 +259,7 @@ describe('EVM active-account.actions (custom chain)', () => {
 
     await store.dispatch<any>(loadEvmActiveAccount(baseEvmChain, wallet));
 
-    expect(EvmLightNodeUtils.registerAddress).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredTokens).toHaveBeenCalled();
     expect(EvmLightNodeUtils.getDiscoveredNfts).toHaveBeenCalled();
     expect(EvmTokensHistoryUtils.fetchHistory2).toHaveBeenCalled();

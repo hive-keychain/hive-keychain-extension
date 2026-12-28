@@ -97,6 +97,22 @@
         }
       }
 
+      .legacy-wallet-site-choice {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+
+        .account-section-title {
+          @include poppins600(14px);
+          color: var(--main-font-color);
+        }
+
+        p {
+          @include settings-page-note();
+          margin: 0;
+        }
+      }
+
       .dapp-status-details-footer {
         display: flex;
         flex-direction: column;

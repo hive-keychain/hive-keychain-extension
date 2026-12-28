@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { Screen } from '@interfaces/screen.interface';
 import { EVMConfirmationPageComponent } from 'src/common-ui/confirmation-page/evm-confirmation-page.component';
@@ -246,6 +247,26 @@ describe('EVMConfirmationPageComponent', () => {
     );
   });
 
+  it('renders a field label tag separately from the label', () => {
+    renderConfirmationPage({
+      fields: [
+        {
+          label: 'portfolio_confirmation_to',
+          labelTag: 'portfolio_confirmation_estimated',
+          name: 'to',
+          value: '1 HIVE',
+        },
+      ],
+    });
+
+    expect(screen.getByText('portfolio_confirmation_to')).toBeTruthy();
+    expect(
+      screen
+        .getByText('portfolio_confirmation_estimated')
+        .classList.contains('confirmation-label-tag'),
+    ).toBe(true);
+  });
+
   it('shows confirm when balance is sufficient', async () => {
     const afterConfirmAction = jest.fn();
     jest.spyOn(EvmTokensUtils, 'getBalanceInfo').mockResolvedValue({
@@ -266,5 +287,35 @@ describe('EVMConfirmationPageComponent', () => {
     await waitFor(() =>
       expect(screen.getByTestId('dialog_confirm-button')).toBeTruthy(),
     );
+  });
+
+  it('shows immediate feedback while confirmation is pending', async () => {
+    const afterConfirmAction = jest.fn(
+      () => new Promise<void>(() => undefined),
+    );
+    renderConfirmationPage({
+      afterConfirmAction,
+      hasGasFee: false,
+    });
+
+    fireEvent.click(screen.getByTestId('dialog_confirm-button'));
+
+    await waitFor(() => {
+      expect(afterConfirmAction).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('dialog_confirm-button')).toBeDisabled();
+    });
+    expect(screen.getByTestId('dialog_confirm-button')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.getByTestId('dialog_confirm-button')).not.toHaveClass(
+      'disabled',
+    );
+    expect(
+      screen
+        .getByTestId('dialog_confirm-button')
+        .querySelector('.button-loading-spinner'),
+    ).not.toBeNull();
+    expect(screen.getByTestId('dialog_cancel-button')).toBeDisabled();
   });
 });

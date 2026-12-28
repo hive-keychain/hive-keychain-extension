@@ -180,6 +180,66 @@ describe('shortcuts-execution.utils', () => {
     expect(setActiveAccountType).toHaveBeenCalledWith(ChainType.EVM);
   });
 
+  it('opens Portfolio instead of the retired EVM LI.FI swap screens', async () => {
+    window.location.hash = '';
+    setMockState({
+      chain: evmChain,
+      hive: { activeRpc: { uri: 'https://api.hive.blog' }, activeAccount: {} },
+      evm: { activeAccount: { isReady: true } },
+    });
+
+    await executeShortcut({
+      id: 'evm-swap',
+      combo: 'ctrl+7',
+      actionType: ShortcutActionType.NAVIGATE,
+      target: MultichainScreen.TOKEN_SWAP_PAGE,
+    });
+    expect(window.location.hash).toBe('#swap');
+    expect(navigateTo).toHaveBeenCalledWith(MultichainScreen.PORTFOLIO_PAGE);
+
+    await executeShortcut({
+      id: 'evm-swap-history',
+      combo: 'ctrl+8',
+      actionType: ShortcutActionType.NAVIGATE,
+      target: MultichainScreen.TOKENS_SWAP_HISTORY,
+    });
+    expect(window.location.hash).toBe('#history');
+
+    await executeShortcut({
+      id: 'lifi-history',
+      combo: 'ctrl+9',
+      actionType: ShortcutActionType.NAVIGATE,
+      target: 'LIFI_HISTORY_PAGE',
+    });
+    expect(window.location.hash).toBe('#history');
+    expect(navigateTo).toHaveBeenCalledWith(MultichainScreen.PORTFOLIO_PAGE);
+    expect(navigateTo).not.toHaveBeenCalledWith(
+      MultichainScreen.TOKEN_SWAP_PAGE,
+    );
+  });
+
+  it('keeps Hive swap shortcuts on the Hive swap pages', async () => {
+    window.location.hash = '';
+    setMockState({
+      chain: hiveChain,
+      hive: {
+        activeRpc: { uri: 'https://api.hive.blog' },
+        activeAccount: { name: 'alice', account: { name: 'alice' } },
+      },
+      evm: { activeAccount: { isReady: true } },
+    });
+
+    await executeShortcut({
+      id: 'hive-swap',
+      combo: 'ctrl+0',
+      actionType: ShortcutActionType.NAVIGATE,
+      target: MultichainScreen.TOKEN_SWAP_PAGE,
+    });
+
+    expect(navigateTo).toHaveBeenCalledWith(MultichainScreen.TOKEN_SWAP_PAGE);
+    expect(window.location.hash).toBe('');
+  });
+
   it('remaps legacy RPC navigation target to settings network', async () => {
     const shortcut: ShortcutDefinition = {
       id: 'legacy-rpc',

@@ -3,11 +3,6 @@ import { CustomJsonOperation } from '@hiveio/dhive';
 import { HiveEngineTransactionStatus } from '@interfaces/transaction-status.interface';
 import { KeychainError } from 'src/keychain-error';
 import { HiveEngineConfigUtils } from 'src/popup/hive/utils/hive-engine-config.utils';
-import { useWorkingHiveEngineRPC } from 'src/utils/rpc-switcher.utils';
-
-jest.mock('src/utils/rpc-switcher.utils', () => ({
-  useWorkingHiveEngineRPC: jest.fn(),
-}));
 
 describe('hive-engine.utils tests:\n', () => {
   const constants = {
@@ -62,16 +57,21 @@ describe('hive-engine.utils tests:\n', () => {
   });
 
   describe('get cases:\n', () => {
-    it('Must retry with a working Hive Engine RPC when active RPC fails', async () => {
+    it('tries Hive Engine RPCs until the request succeeds', async () => {
       const tokenResult = [{ symbol: 'BEE' }];
       jest
         .spyOn(HiveEngineConfigUtils, 'getApi')
         .mockReturnValue('https://failing.rpc');
-      (useWorkingHiveEngineRPC as jest.Mock).mockResolvedValue(
-        'https://working.rpc',
-      );
+      jest
+        .spyOn(HiveEngineConfigUtils, 'getFullRpcList')
+        .mockResolvedValue([
+          'https://failing.rpc',
+          'https://also-failing.rpc',
+          'https://working.rpc',
+        ]);
       global.fetch = jest
         .fn()
+        .mockRejectedValueOnce(new Error('Network error'))
         .mockRejectedValueOnce(new Error('Network error'))
         .mockResolvedValueOnce({
           status: 200,
@@ -91,9 +91,6 @@ describe('hive-engine.utils tests:\n', () => {
       );
 
       expect(result).toEqual(tokenResult);
-      expect(useWorkingHiveEngineRPC).toHaveBeenCalledWith(
-        'https://failing.rpc',
-      );
       expect(global.fetch).toHaveBeenNthCalledWith(
         1,
         'https://failing.rpc/contracts',
@@ -101,6 +98,11 @@ describe('hive-engine.utils tests:\n', () => {
       );
       expect(global.fetch).toHaveBeenNthCalledWith(
         2,
+        'https://also-failing.rpc/contracts',
+        expect.any(Object),
+      );
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        3,
         'https://working.rpc/contracts',
         expect.any(Object),
       );
@@ -110,7 +112,9 @@ describe('hive-engine.utils tests:\n', () => {
       jest
         .spyOn(HiveEngineConfigUtils, 'getApi')
         .mockReturnValue('https://failing.rpc');
-      (useWorkingHiveEngineRPC as jest.Mock).mockResolvedValue(undefined);
+      jest
+        .spyOn(HiveEngineConfigUtils, 'getFullRpcList')
+        .mockResolvedValue(['https://failing.rpc']);
       global.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
 
       await expect(

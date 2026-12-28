@@ -36,11 +36,11 @@ const getScriptingApi = (): ScriptingApi | undefined => {
 };
 
 const getDesiredContentScript = (
-  preferOnLegacyDapps: boolean,
+  activateLegacyWrapper: boolean,
 ): chrome.scripting.RegisteredContentScript => ({
   id: EVM_MAIN_PROVIDER_CONTENT_SCRIPT_ID,
   js: [
-    preferOnLegacyDapps
+    activateLegacyWrapper
       ? EVM_LEGACY_PREFERRED_BUNDLE
       : EVM_LEGACY_YIELDING_BUNDLE,
   ],
@@ -82,7 +82,7 @@ export const syncEvmProviderContentScriptRegistration = async () => {
 
     const settings = await EvmSettingsUtils.getSettings();
     const desiredScript = getDesiredContentScript(
-      settings.providerCompatibility.preferOnLegacyDapps === true,
+      settings.providerCompatibility.legacyWalletMode !== 'browser-default',
     );
     const existingScripts = await scripting.getRegisteredContentScripts({
       ids: [EVM_MAIN_PROVIDER_CONTENT_SCRIPT_ID],

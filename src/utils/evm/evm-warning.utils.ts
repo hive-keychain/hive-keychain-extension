@@ -1,79 +1,71 @@
+import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { EvmRequest } from '@interfaces/evm-provider.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import * as ObjectHash from 'object-hash';
+import { getOriginFromUrl } from 'src/utils/browser-origin.utils';
+import { normalizeEvmChainId } from 'src/utils/evm-provider-value.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
-const EXPIRATION_TIME_IN_MINUTES =
-  Number(process.env.DUPLICATE_REQUEST_EXPIRATION_TIME_IN_MINUTES) || 60;
+const EXPIRATION_TIME_MS =
+  (Number(process.env.DUPLICATE_REQUEST_EXPIRATION_TIME_IN_MINUTES) || 60) *
+  60 *
+  1000;
 
-export interface SavedRequest {
-  request: EvmRequest;
-  timestamp: number;
-  domain: string;
-}
-
-export interface LastHashes {
-  [hash: string]: SavedRequest;
-}
-
-export const checkRequestHash = async (request: EvmRequest, domain: string) => {
-  const requestWithoutRequestId = {
+const getRequestHash = (request: EvmRequest, origin: string) => {
+  if (request.method !== EvmRequestMethod.SEND_TRANSACTION) return;
+  const siteOrigin = getOriginFromUrl(origin);
+  const chainId = normalizeEvmChainId(request.chainId);
+  if (!siteOrigin || !chainId) return;
+  return ObjectHash.MD5({
     method: request.method,
     params: request.params,
-  };
-  const hash = ObjectHash.MD5(requestWithoutRequestId);
-
-  const REQUEST_TO_CHECK = ['eth_sendTransaction'];
-
-  if (!REQUEST_TO_CHECK.includes(request.method)) return;
-
-  let lastHashes: LastHashes = await LocalStorageUtils.getValueFromLocalStorage(
-    LocalStorageKeyEnum.EVM_LAST_HASH,
-  );
-
-  let foundHash;
-
-  if (lastHashes) {
-    if (!lastHashes[hash]) {
-      lastHashes[hash] = {
-        request,
-        timestamp: Date.now(),
-        domain,
-      };
-    } else {
-      if (
-        lastHashes[hash].domain === domain &&
-        lastHashes[hash].timestamp >
-          Date.now() - EXPIRATION_TIME_IN_MINUTES * 60 * 1000
-      )
-        foundHash = lastHashes[hash];
-    }
-  } else {
-    lastHashes = {
-      [hash]: {
-        request: request,
-        timestamp: Date.now(),
-        domain,
-      },
-    };
-  }
-
-  // clear expired requests
-  for (const key in lastHashes) {
-    if (
-      lastHashes[key].timestamp <
-      Date.now() - EXPIRATION_TIME_IN_MINUTES * 60 * 1000
-    ) {
-      delete lastHashes[key];
-    }
-  }
-
-  await LocalStorageUtils.saveValueInLocalStorage(
-    LocalStorageKeyEnum.EVM_LAST_HASH,
-    lastHashes,
-  );
-
-  return foundHash;
+    origin: siteOrigin,
+    chainId,
+  });
 };
 
-export const EvmWarningUtils = { checkRequestHash };
+const readSubmittedRequestHashes = async (): Promise<Record<string, unknown>> => {
+  const hashes: unknown = await LocalStorageUtils.getValueFromLocalStorage(
+    LocalStorageKeyEnum.EVM_LAST_HASH,
+  );
+  return hashes && typeof hashes === 'object' && !Array.isArray(hashes)
+    ? (hashes as Record<string, unknown>)
+    : {};
+};
+
+// Older entries stored opened reviews as objects, so only submission timestamps count.
+const isRecentSubmission = (timestamp: unknown, now: number): boolean =>
+  typeof timestamp === 'number' &&
+  timestamp <= now &&
+  timestamp > now - EXPIRATION_TIME_MS;
+
+const hasSubmittedRequest = async (request: EvmRequest, origin: string) => {
+  const hash = getRequestHash(request, origin);
+  if (!hash) return false;
+  const hashes = await readSubmittedRequestHashes();
+  return isRecentSubmission(hashes[hash], Date.now());
+};
+
+// The background worker writes this cache. Serialize submissions from different tabs.
+let pendingWrite: Promise<void> = Promise.resolve();
+const recordSubmittedRequest = async (request: EvmRequest, origin: string) => {
+  const hash = getRequestHash(request, origin);
+  if (!hash) return;
+  const write = pendingWrite.then(async () => {
+    const hashes = await readSubmittedRequestHashes();
+    const now = Date.now();
+    const recentHashes = Object.fromEntries(
+      Object.entries(hashes).filter(([, timestamp]) =>
+        isRecentSubmission(timestamp, now),
+      ),
+    );
+    await LocalStorageUtils.saveValueInLocalStorage(
+      LocalStorageKeyEnum.EVM_LAST_HASH,
+      { ...recentHashes, [hash]: now },
+    );
+  });
+  pendingWrite = write.catch(() => undefined);
+  await write;
+};
+
+export const EvmWarningUtils = { hasSubmittedRequest, recordSubmittedRequest };

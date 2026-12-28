@@ -2,6 +2,7 @@ import { HiveRequestsHandler } from '@background/hive/requests/hive-request-hand
 import { AuthPayloadUri } from '@interfaces/has.interface';
 import { KeychainRequest } from '@interfaces/keychain.interface';
 import { KeylessRequest } from '@interfaces/keyless-keychain.interface';
+import { PendingRequestSource } from '@interfaces/pending-request.interface';
 import { LoadingOperation } from '@popup/multichain/reducers/loading.reducer';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { DialogCommand } from '@reference-data/dialog-message-key.enum';
@@ -19,6 +20,7 @@ type RegisterKeylessProps = {
   tab: number;
   domain: string;
   authPayloadUri?: AuthPayloadUri;
+  requestSource?: PendingRequestSource;
 };
 
 type Props = {
@@ -84,6 +86,7 @@ const RegisterKeyless = (props: Props) => {
       data: 'request' in data ? data.request : data,
       domain,
       tab,
+      requestSource: props.data.requestSource,
     };
     chrome.runtime.sendMessage({
       command: BackgroundCommand.KEYLESS_KEYCHAIN_REGISTER,

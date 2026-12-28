@@ -104,15 +104,7 @@ const ImportWalletConfirmation = ({
 
       await ChainUtils.addChainToSetupChains(chain);
       const accounts = await EvmWalletUtils.rebuildAccountsFromLocalStorage(mk);
-      if (!(chain as EvmChain).isCustom) {
-        for (const acc of accounts) {
-          await EvmLightNodeUtils.registerAddress(
-            (chain as EvmChain).chainId,
-            acc.wallet.address,
-            false,
-          );
-        }
-      }
+      await EvmLightNodeUtils.reconcileRegistrationState();
       setEvmAccounts(accounts);
       setActiveAccountType(ChainType.EVM);
       navigateTo(Screen.HOME_PAGE, true);

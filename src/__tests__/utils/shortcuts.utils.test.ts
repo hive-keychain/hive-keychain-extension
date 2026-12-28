@@ -112,6 +112,9 @@ describe('shortcuts.utils', () => {
       expect(ShortcutsUtils.NAVIGATION_SCREENS).not.toContain(
         HiveScreen.SETTINGS_RPC_NODES,
       );
+      expect(ShortcutsUtils.NAVIGATION_SCREENS).not.toContain(
+        EvmScreen.LIFI_HISTORY_PAGE,
+      );
       expect(ShortcutsUtils.CURRENCY_REQUIRED_SCREENS).toContain(
         Screen.TRANSFER_FUND_PAGE,
       );

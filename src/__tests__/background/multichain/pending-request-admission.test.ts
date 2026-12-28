@@ -1,4 +1,7 @@
-import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
+import {
+  MAX_PENDING_PAYLOAD_BYTES,
+  PendingRequestAdmission,
+} from '@background/multichain/pending-request-admission';
 import { PendingRequestSource } from '@interfaces/pending-request.interface';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 
@@ -23,6 +26,7 @@ const getSource = (
   tab: 1,
   frameId,
   documentId,
+  documentIdentity: `isolated-${documentId}`,
   origin,
 });
 
@@ -41,6 +45,7 @@ const persistCandidate = (candidate: Candidate) => async (arrivalOrder: number) 
           domain: new URL(candidate.source.origin).hostname,
           source: candidate.source,
           arrivalOrder,
+          byteSize: candidate.byteSize ?? undefined,
         }
       : {
           tab: candidate.source.tab,
@@ -51,6 +56,7 @@ const persistCandidate = (candidate: Candidate) => async (arrivalOrder: number) 
             requestSource: candidate.source,
           },
           arrivalOrder,
+          byteSize: candidate.byteSize ?? undefined,
         };
   storage[storageKey] = {
     ...current,
@@ -101,6 +107,46 @@ describe('PendingRequestAdmission', () => {
         source: getSource('https://example.com', 1, 'document-b'),
       }),
     ).toEqual({ accepted: true, arrivalOrder: 2 });
+  });
+
+  it('treats a replacement isolated context as a different request source', async () => {
+    const candidate = getCandidate();
+    expect(await admit(candidate)).toEqual({ accepted: true, arrivalOrder: 1 });
+
+    expect(
+      await admit({
+        ...candidate,
+        source: {
+          ...candidate.source,
+          documentIdentity: 'replacement-context',
+        },
+      }),
+    ).toEqual({ accepted: true, arrivalOrder: 2 });
+  });
+
+  it('ignores incompatible legacy requests when applying admission limits', async () => {
+    storage[LocalStorageKeyEnum.__REQUEST_HANDLER] = {
+      requestsData: Array.from({ length: 20 }, (_, requestId) => ({
+        tab: 1,
+        request_id: requestId,
+        request: { type: 'transfer' },
+        domain: 'example.com',
+      })),
+    };
+
+    await expect(admit(getCandidate())).resolves.toEqual({
+      accepted: true,
+      arrivalOrder: 1,
+    });
+  });
+
+  it('admits Hive requests when a persisted EVM queue is malformed', async () => {
+    storage[LocalStorageKeyEnum.__EVM_REQUEST_HANDLER] = { requestsData: {} };
+
+    await expect(admit(getCandidate())).resolves.toEqual({
+      accepted: true,
+      arrivalOrder: 1,
+    });
   });
 
   it('enforces the per-origin-and-method limit across concurrent admissions', async () => {
@@ -162,6 +208,48 @@ describe('PendingRequestAdmission', () => {
       accepted: false,
       reason: 'request_limit',
     });
+  });
+
+  it('keeps signBuffer out of the pending payload budget', async () => {
+    const messageBytes = 1024 * 1024;
+    await admit(
+      getCandidate({
+        chain: 'evm',
+        requestId: 1,
+        method: 'personal_sign',
+        byteSize: messageBytes,
+      }),
+    );
+    await admit(
+      getCandidate({
+        chain: 'evm',
+        requestId: 2,
+        method: 'personal_sign',
+        byteSize: messageBytes,
+      }),
+    );
+
+    await expect(
+      admit(
+        getCandidate({
+          requestId: 3,
+          method: 'signBuffer',
+          byteSize: messageBytes * 5,
+        }),
+      ),
+    ).resolves.toEqual({ accepted: true, arrivalOrder: 3 });
+
+    await expect(
+      admit(
+        getCandidate({
+          chain: 'evm',
+          requestId: 4,
+          method: 'personal_sign',
+          byteSize: messageBytes,
+        }),
+      ),
+    ).resolves.toEqual({ accepted: false, reason: 'request_limit' });
+    expect(messageBytes * 2).toBe(MAX_PENDING_PAYLOAD_BYTES);
   });
 
   it('does not swallow persistence failures', async () => {

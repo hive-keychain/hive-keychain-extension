@@ -4268,6 +4268,9 @@
   "portfolio_confirmation_to": {
     "message": "Vers"
   },
+  "portfolio_confirmation_estimated": {
+    "message": "Estimé"
+  },
   "portfolio_confirmation_to_account": {
     "message": "Vers le compte"
   },
@@ -4583,6 +4586,17 @@
   "portfolio_assets": {
     "message": "Actifs"
   },
+  "portfolio_by_account": {
+    "message": "Par compte"
+  },
+  "portfolio_hive_accounts": {
+    "message": "Tous les comptes Hive"
+  },
+  "portfolio_evm_accounts": { "message": "Tous les comptes EVM" },
+  "portfolio_remove_account_filter": {
+    "message": "Retirer $1 du filtre de comptes",
+    "placeholders": { "1": { "content": "$1", "example": "alice" } }
+  },
   "portfolio_token_filter": {
     "message": "Filtrer par nom ou symbole"
   },
@@ -4766,6 +4780,10 @@
     "message": "Voir la transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "Statut de la transaction inconnu. Vérifiez l’historique de votre compte avant de la renvoyer.",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "Erreur de délai réseau : veuillez vérifier votre connexion !",
     "description": "General word"
@@ -4853,6 +4871,10 @@
   "popup_html_logout": {
     "message": "Déconnexion",
     "description": "Logout"
+  },
+  "popup_html_unable_to_lock": {
+    "message": "Unable to lock the wallet",
+    "description": "Shown when logout cannot confirm that the master password was removed"
   },
   "validation_error_mandatory": {
     "message": "Ce champ est obligatoire",
@@ -5309,6 +5331,10 @@
   "popup_html_import_wallet_from_key": {
     "message": "Importer depuis une clé privée",
     "description": "EVM > Add wallet main page > Import private key"
+  },
+  "html_popup_evm_chain_unavailable": {
+    "message": "Impossible d'ouvrir la configuration : aucune chaîne EVM n'est disponible.",
+    "description": "EVM > Add wallet main page > missing chain"
   },
   "html_popup_evm_setup_import_key_text": {
     "message": "Saisissez la clé privée du compte EVM que vous souhaitez importer.",
@@ -6307,8 +6333,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "Cette transaction est similaire à une transaction similaire que vous avez traitée. Il pourrait s’agir d’une transaction malveillante.",
-    "description": "Possible duplicated malicious transaction"
+    "message": "Vous avez récemment soumis une transaction identique depuis ce site. Vérifiez son statut avant de la renvoyer.",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "Envoyée le $1",
@@ -6601,6 +6627,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "Préférer Keychain sur les dApps héritées",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "Demander quel portefeuille utiliser"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "Utiliser le choix par défaut du navigateur"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "Choisir un portefeuille pour ce site"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "Portefeuilles disponibles"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "Mémoriser pour ce site"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "Toujours préférer Keychain sur les anciennes dApps"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "Vous pouvez modifier ce choix dans Paramètres → EVM → Compatibilité des fournisseurs."
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "Choix enregistrés par site"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "Utiliser Keychain pour la connexion classique sur ce site"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "Effacer la préférence de portefeuille"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "Rechargez la page pour appliquer votre choix. Si une autre extension contrôle le fournisseur historique, le site peut continuer à utiliser son portefeuille."
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "Impossible d’enregistrer votre préférence de portefeuille."
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "Utiliser le réglage global"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "Prioriser l’utilisation de Keychain par rapport aux autres portefeuilles sur les sites web qui ne listent pas tous les portefeuilles disponibles.",
@@ -8390,7 +8455,7 @@
     "message": "Aucun actif ne correspond à vos filtres."
   },
   "portfolio_swap_no_wallet_tokens": {
-    "message": "Ce portefeuille n'a aucun token."
+    "message": "Aucun solde échangeable dans ce portefeuille."
   },
   "portfolio_swap_switch_tokens": {
     "message": "Inverser les tokens",

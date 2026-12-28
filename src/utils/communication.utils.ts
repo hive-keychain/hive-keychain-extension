@@ -18,14 +18,18 @@ const tabsSendMessage = async (
   onFail?: Function,
 ) => {
   try {
-    const res = options
-      ? await chrome.tabs.sendMessage(tabId, message, options)
-      : await chrome.tabs.sendMessage(tabId, message);
+    if (options) {
+      await chrome.tabs.sendMessage(tabId, message, options);
+    } else {
+      await chrome.tabs.sendMessage(tabId, message);
+    }
+    return true;
   } catch (err) {
     if (!isNoReceiverError(err)) {
       Logger.error(err, 'error in tabsSendMessage');
     }
     if (onFail) onFail();
+    return false;
   }
 };
 

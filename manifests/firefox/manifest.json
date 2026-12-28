@@ -2,14 +2,13 @@
   "name": "__MSG_keychain__",
   "description": "__MSG_description__",
   "default_locale": "en",
-  "version": "4.1.0",
+  "version": "4.2.1",
   "permissions": [
     "storage",
     "scripting",
     "idle",
     "alarms",
     "notifications",
-    "webNavigation",
     "https://*/*",
     "http://*/*"
   ],
@@ -42,7 +41,7 @@
     }
   ],
   "manifest_version": 2,
-  "applications": {
+  "browser_specific_settings": {
     "gecko": { "id": "{b6bd7e35-0762-42a2-a283-95a94635047d}" }
   }
 }

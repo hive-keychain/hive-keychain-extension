@@ -5,8 +5,7 @@ import {
   ProviderRpcErrorList,
 } from '@interfaces/evm-provider.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
-import { CommunicationUtils } from 'src/utils/communication.utils';
-import { getPendingRequestMessageOptions } from '@background/multichain/pending-request.interface';
+import { DocumentResponseUtils } from '@background/multichain/document-response.utils';
 
 /* istanbul ignore next */
 export const onRemoveEvm = async (winId: number) => {
@@ -21,8 +20,12 @@ export const onRemoveEvm = async (winId: number) => {
       requestData.request &&
       (await isEvmDialogVisibleRequest(requestData))
     ) {
-      CommunicationUtils.tabsSendMessage(
-        requestData.tab,
+      const locator = requestHandler.getRequestLocator(requestData);
+      if (!locator || !(await requestHandler.cancelApproval(locator, false))) {
+        continue;
+      }
+      DocumentResponseUtils.send(
+        requestData.dappInfo?.requestSource,
         {
           command: BackgroundCommand.SEND_EVM_ERROR,
           value: {
@@ -30,20 +33,7 @@ export const onRemoveEvm = async (winId: number) => {
             error: ProviderRpcErrorList.userReject as ProviderRpcError,
           },
         },
-        getPendingRequestMessageOptions(requestData.dappInfo?.requestSource),
       );
-      if (requestData.dappInfo?.origin) {
-        await requestHandler.removeRequestByLocator(
-          {
-            requestId: requestData.request.request_id,
-            tab: requestData.tab,
-            origin: requestData.dappInfo.origin,
-            frameId: requestData.dappInfo?.requestSource?.frameId,
-            documentId: requestData.dappInfo?.requestSource?.documentId,
-          },
-          false,
-        );
-      }
     }
   }
 };

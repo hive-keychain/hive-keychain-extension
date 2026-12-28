@@ -10,6 +10,7 @@ import { openAddAccountPage } from 'src/__tests__/utils-for-testing/helpers/sett
 import reactTestingLibrary from 'src/__tests__/utils-for-testing/react-testing-library-render/react-testing-library-render-functions';
 import { customRender } from 'src/__tests__/utils-for-testing/setups/render';
 import { EvmChainUtils } from 'src/popup/evm/utils/evm-chain.utils';
+import { EvmRpcUtils } from 'src/popup/evm/utils/evm-rpc.utils';
 import { EvmWalletSetupTabUtils } from 'src/popup/evm/utils/evm-wallet-setup-tab.utils';
 import { EvmWalletUtils } from 'src/popup/evm/utils/wallet.utils';
 import { HiveAppComponent } from 'src/popup/hive/hive-app.component';
@@ -302,6 +303,64 @@ describe('add-account-main.component tests:\n', () => {
       } finally {
         startSpy.mockRestore();
       }
+    });
+
+    it('opens private-key import when activating the chain RPC fails', async () => {
+      jest
+        .spyOn(EvmRpcUtils, 'getActiveRpc')
+        .mockRejectedValue(new Error('storage unavailable'));
+      const { store } = customRender(<AddAccountMainComponent />, {
+        initialState: {
+          ...initialEmptyStateStore,
+          hive: {
+            ...initialEmptyStateStore.hive,
+            accounts: accounts.twoAccounts,
+          },
+        },
+      });
+
+      await userEvent.click(screen.getByTestId('add-account-type-evm'));
+      await userEvent.click(screen.getByText('Import from a private key'));
+
+      await waitFor(() => {
+        expect(store.getState().chain.type).toBe(ChainType.EVM);
+        expect(store.getState().navigation.stack[0].currentPage).toBe(
+          Screen.IMPORT_EVM_WALLET_FROM_KEY,
+        );
+      });
+    });
+
+    it('shows an error and stays on add account when no EVM chain is available', async () => {
+      jest
+        .spyOn(EvmChainUtils, 'getLastEvmChain')
+        .mockResolvedValue(undefined as never);
+      jest
+        .spyOn(EvmChainUtils, 'getEthChain')
+        .mockResolvedValue(undefined as never);
+      const { store } = customRender(<AddAccountMainComponent />, {
+        initialState: {
+          ...initialEmptyStateStore,
+          hive: {
+            ...initialEmptyStateStore.hive,
+            accounts: accounts.twoAccounts,
+          },
+        },
+      });
+
+      await userEvent.click(screen.getByTestId('add-account-type-evm'));
+      await userEvent.click(screen.getByText('Import from a private key'));
+
+      await waitFor(() => {
+        expect(store.getState().message.key).toBe(
+          'html_popup_evm_chain_unavailable',
+        );
+      });
+      expect(store.getState().navigation.stack[0]?.currentPage).not.toBe(
+        Screen.IMPORT_EVM_WALLET_FROM_KEY,
+      );
+      expect(
+        screen.getByText('Import from a private key'),
+      ).toBeInTheDocument();
     });
 
     it('switches to an EVM chain before navigating to an EVM add method', async () => {

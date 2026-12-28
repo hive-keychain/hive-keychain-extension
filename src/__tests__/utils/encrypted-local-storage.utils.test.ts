@@ -169,6 +169,59 @@ describe('encrypted-local-storage.utils', () => {
     ).resolves.toEqual(plaintext);
   });
 
+  it('does not overwrite a permission setting that changed during migration', async () => {
+    const original = {
+      alice: { 'https://dapp.example': { signBuffer: true } },
+    };
+    const newer = {
+      alice: { 'https://dapp.example': { signBuffer: false } },
+    };
+    await saveValueInLocalStorageRaw(LocalStorageKeyEnum.NO_CONFIRM, original);
+    const encrypt = EncryptUtils.encryptJsonWithSalt.bind(EncryptUtils);
+    jest
+      .spyOn(EncryptUtils, 'encryptJsonWithSalt')
+      .mockImplementation(async (...args: [unknown, string, string]) => {
+        storage.set(LocalStorageKeyEnum.NO_CONFIRM, newer);
+        return encrypt(...args);
+      });
+
+    await EncryptedLocalStorageUtils.migrateIdentitySettings(mk.user.one);
+
+    await expect(
+      getValueFromLocalStorageRaw(LocalStorageKeyEnum.NO_CONFIRM),
+    ).resolves.toEqual(newer);
+  });
+
+  it('does not keep decrypted permissions after the wallet locks during migration', async () => {
+    await EncryptedLocalStorageUtils.saveEncryptedJson(
+      LocalStorageKeyEnum.NO_CONFIRM,
+      { alice: { 'https://dapp.example': { signBuffer: true } } },
+      mk.user.one,
+    );
+    const storedBefore = await getValueFromLocalStorageRaw(
+      LocalStorageKeyEnum.NO_CONFIRM,
+    );
+    EncryptedLocalStorageUtils.clearCache();
+    const decrypt = EncryptUtils.decryptToJson.bind(EncryptUtils);
+    jest
+      .spyOn(EncryptUtils, 'decryptToJson')
+      .mockImplementation(async (message: unknown, password: string) => {
+        const value = await decrypt(message, password);
+        EncryptedLocalStorageUtils.clearCache();
+        jest.spyOn(VaultUtils, 'getValueFromVault').mockResolvedValue(undefined);
+        return value;
+      });
+
+    await EncryptedLocalStorageUtils.migrateIdentitySettings(mk.user.one);
+
+    await expect(
+      EncryptedLocalStorageUtils.getEncryptedJson(LocalStorageKeyEnum.NO_CONFIRM),
+    ).resolves.toBeUndefined();
+    await expect(
+      getValueFromLocalStorageRaw(LocalStorageKeyEnum.NO_CONFIRM),
+    ).resolves.toEqual(storedBefore);
+  });
+
   it('reencrypts identity settings with a new password', async () => {
     await EncryptedLocalStorageUtils.saveEncryptedJson(
       LocalStorageKeyEnum.ACTIVE_ACCOUNT_NAME,

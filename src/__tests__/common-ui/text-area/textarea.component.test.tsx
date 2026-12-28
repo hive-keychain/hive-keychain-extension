@@ -86,4 +86,36 @@ describe('textarea.component', () => {
     ).toEqual(['alpha']);
     expect(onChange).toHaveBeenLastCalledWith(['alpha']);
   });
+
+  it('splits a pasted seed phrase on spaces, line breaks, and carriage returns', () => {
+    const onChange = jest.fn();
+    const { container } = render(
+      <TextAreaComponent
+        dataTestId="seed-phrase-input"
+        value={[]}
+        onChange={onChange}
+        useChips
+      />,
+    );
+    const textarea = screen.getByTestId('seed-phrase-input');
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: () => 'word1\nword2\r\nword3\rword4  word5',
+      },
+    });
+
+    expect(
+      Array.from(container.querySelectorAll('.chip-label')).map(
+        (chip) => chip.textContent,
+      ),
+    ).toEqual(['word1', 'word2', 'word3', 'word4', 'word5']);
+    expect(onChange).toHaveBeenLastCalledWith([
+      'word1',
+      'word2',
+      'word3',
+      'word4',
+      'word5',
+    ]);
+  });
 });

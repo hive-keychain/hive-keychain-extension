@@ -13,3 +13,4 @@ _releases
 keychain*.zip
 diff*.patch
 *.zip
+.cursor/rules/no-commit*

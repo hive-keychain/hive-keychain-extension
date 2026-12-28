@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { EvmRequestMethod } from '@background/evm/evm-methods/evm-methods.list';
 import { AddChain } from '@dialog/evm/requests/add-chain/add-chain';
+import {
+  claimEvmDialogApproval,
+  reportFailedEvmDialogApproval,
+} from '@dialog/evm/requests/claim-dialog-approval';
 import { EvmTransactionType } from '@popup/evm/interfaces/evm-transactions.interface';
 import { EvmLightNodeUtils } from '@popup/evm/utils/evm-light-node.utils';
 import { ChainListOrgUtils } from '@popup/evm/utils/chain-list-org.utils';
@@ -107,6 +111,11 @@ jest.mock('src/utils/communication.utils', () => ({
   },
 }));
 
+jest.mock('@dialog/evm/requests/claim-dialog-approval', () => ({
+  claimEvmDialogApproval: jest.fn(async () => true),
+  reportFailedEvmDialogApproval: jest.fn(async () => {}),
+}));
+
 const chain = {
   chainId: '0x539',
   name: 'Local Chain',
@@ -194,7 +203,7 @@ describe('AddChain', () => {
     jest.spyOn(ChainUtils, 'addCustomChain').mockResolvedValue();
     jest.spyOn(ChainListOrgUtils, 'findByChainId').mockResolvedValue(undefined);
     jest
-      .spyOn(EvmLightNodeUtils, 'registerLocalAddresses')
+      .spyOn(EvmLightNodeUtils, 'reconcileRegistrationState')
       .mockResolvedValue(undefined);
   });
 
@@ -235,6 +244,15 @@ describe('AddChain', () => {
       expect(screen.getByText('evm_update_chain')).toBeInTheDocument();
     });
 
+    expect(mockTransactionHook.setFields).toHaveBeenCalledWith({
+      otherFields: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://rpc.example.com',
+        }),
+      ]),
+    });
+
     fireEvent.click(screen.getByTestId('dialog-confirm'));
 
     await waitFor(() => {
@@ -245,7 +263,7 @@ describe('AddChain', () => {
     });
     expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
     expect(ChainUtils.addCustomChain).not.toHaveBeenCalled();
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(mockCustomEvmChainForm).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).toHaveBeenCalledWith({
       command: BackgroundCommand.SEND_EVM_RESPONSE_TO_SW,
@@ -278,7 +296,52 @@ describe('AddChain', () => {
     expect(EvmRpcUtils.addCustomRpcsFromList).not.toHaveBeenCalled();
     expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
+    expect(reportFailedEvmDialogApproval).not.toHaveBeenCalled();
   });
+
+  it.each(['installed', 'default', 'custom'])(
+    'reports an RPC save failure after claiming approval for a chain of type %s',
+    async (chainKind) => {
+      jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue(
+        chainKind === 'installed' ? [chain] : [],
+      );
+      if (chainKind === 'default') {
+        jest.mocked(ChainUtils.getChainFromDefaultChains).mockResolvedValue(chain);
+      }
+      jest.mocked(EvmRpcUtils.addCustomRpcsFromList).mockRejectedValueOnce(
+        new Error('RPC storage unavailable'),
+      );
+      const source = {
+        tab: data.tab,
+        frameId: 0,
+        origin: data.dappInfo.origin,
+        documentIdentity: 'isolated-document',
+        lifecycleId: 'lifecycle',
+      };
+      render(<AddChain request={request} data={{
+        ...data,
+        dappInfo: { ...data.dappInfo, requestSource: source },
+      }} afterCancel={jest.fn()} />);
+
+      fireEvent.click(await screen.findByTestId(
+        chainKind === 'custom' ? 'custom-evm-chain-submit' : 'dialog-confirm',
+      ));
+
+      await waitFor(() => {
+        expect(reportFailedEvmDialogApproval).toHaveBeenCalledWith(source, request.request_id);
+      });
+      expect(claimEvmDialogApproval).toHaveBeenCalledTimes(1);
+      expect(EvmRpcUtils.addCustomRpcsFromList).toHaveBeenCalledTimes(1);
+      if (chainKind === 'default') {
+        expect(ChainUtils.addChainToSetupChains).toHaveBeenCalledTimes(1);
+      }
+      if (chainKind === 'custom') {
+        expect(ChainUtils.addCustomChain).toHaveBeenCalledTimes(1);
+      }
+      expect(EvmRpcUtils.setActiveRpc).not.toHaveBeenCalled();
+      expect(CommunicationUtils.runtimeSendMessage).not.toHaveBeenCalled();
+    },
+  );
 
   it('preloads Chainlist metadata into the custom chain form for a new Chainlist-backed chain', async () => {
     jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue([]);
@@ -362,9 +425,50 @@ describe('AddChain', () => {
           name: 'evm_chain_symbol',
           value: 'CAN',
         }),
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://rpc.example.com',
+        }),
       ]),
     });
     expect(mockCustomEvmChainForm).not.toHaveBeenCalled();
+  });
+
+  it('shows only validated dapp RPCs when updating an existing chain', async () => {
+    jest.spyOn(ChainUtils, 'getSetupChains').mockResolvedValue([chain]);
+    jest
+      .spyOn(EvmRpcUtils, 'filterValidRpcsForChainId')
+      .mockResolvedValue(['https://validated.rpc']);
+    const requestWithMixedRpcs = {
+      ...request,
+      params: [
+        {
+          ...request.params[0],
+          rpcUrls: ['https://validated.rpc', 'https://invalid.rpc'],
+        },
+      ],
+    } as any;
+
+    render(
+      <AddChain
+        request={requestWithMixedRpcs}
+        data={data}
+        afterCancel={jest.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('evm_update_chain')).toBeInTheDocument();
+    });
+
+    expect(mockTransactionHook.setFields).toHaveBeenCalledWith({
+      otherFields: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'evm_chain_rpcs',
+          value: 'https://default.rpc, https://validated.rpc',
+        }),
+      ]),
+    });
   });
 
   it('registers local addresses after a default chain is approved', async () => {
@@ -387,9 +491,7 @@ describe('AddChain', () => {
       expect(ChainUtils.addChainToSetupChains).toHaveBeenCalledWith(
         expect.objectContaining({ chainId: chain.chainId }),
       );
-      expect(EvmLightNodeUtils.registerLocalAddresses).toHaveBeenCalledWith(
-        chain.chainId,
-      );
+      expect(EvmLightNodeUtils.reconcileRegistrationState).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -537,7 +639,7 @@ describe('AddChain', () => {
       { url: 'https://rpc.example.com', isDefault: true },
       mockSubmittedChain,
     );
-    expect(EvmLightNodeUtils.registerLocalAddresses).not.toHaveBeenCalled();
+    expect(EvmLightNodeUtils.reconcileRegistrationState).not.toHaveBeenCalled();
     expect(CommunicationUtils.runtimeSendMessage).toHaveBeenCalledWith({
       command: BackgroundCommand.SEND_EVM_RESPONSE_TO_SW,
       value: {

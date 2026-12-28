@@ -28,6 +28,7 @@ export const IDENTITY_STORAGE_KEYS: LocalStorageKeyEnum[] = [
   LocalStorageKeyEnum.EVM_ENS,
   LocalStorageKeyEnum.EVM_SAVED_ADDRESSES,
   LocalStorageKeyEnum.EVM_LIGHT_NODE_REGISTERED_ADDRESSES,
+  LocalStorageKeyEnum.EVM_LIGHT_NODE_REGISTRATION_STATE,
   LocalStorageKeyEnum.EVM_PENDING_TRANSACTIONS,
   LocalStorageKeyEnum.EVM_CANCELED_TRANSACTIONS,
   LocalStorageKeyEnum.EVM_LOCAL_HISTORY,

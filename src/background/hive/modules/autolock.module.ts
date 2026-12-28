@@ -41,7 +41,12 @@ chrome.idle.onStateChanged.addListener(async (state: any) => {
           : 'computer is idle'
       }`,
     );
-    MkModule.lock();
+    try {
+      await MkModule.lock();
+    } catch (error) {
+      Logger.error('Unable to lock the wallet', error);
+      return;
+    }
     CommunicationUtils.runtimeSendMessage({
       command: BackgroundCommand.LOCK_APP,
     });

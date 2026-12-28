@@ -58,6 +58,10 @@ const App = () => {
     chrome.runtime.onMessage.addListener(
       async function (data, sender, sendResp) {
         if (data.command === DialogCommand.READY) {
+          if (data.preserveFocus) {
+            sendResp(true);
+            return;
+          }
           return BrowserUtils.sendResponse(true, sendResp);
         } else if (
           data.command === DialogCommand.ANSWER_REQUEST ||

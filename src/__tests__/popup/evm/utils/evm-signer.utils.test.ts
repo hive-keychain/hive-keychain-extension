@@ -1,3 +1,6 @@
+// eth-sig-util checks Buffer instances against Uint8Array from the same realm.
+global.Uint8Array = Object.getPrototypeOf(Buffer);
+
 import {
   SignTypedDataVersion,
   TypedDataUtils,
@@ -58,6 +61,65 @@ describe('evm signer utils', () => {
         v: 27,
       }).serialized,
     );
+  });
+
+  describe.each([SignTypedDataVersion.V3, SignTypedDataVersion.V4])(
+    'typed data %s',
+    (version) => {
+      const wallet = new ethers.Wallet('0x' + '11'.repeat(32));
+      const types = { Permit: [{ name: 'allowed', type: 'bool' }] };
+      const permit = (allowed: unknown) => ({
+        types: { EIP712Domain: [], ...types },
+        primaryType: 'Permit',
+        domain: {},
+        message: { allowed },
+      });
+
+      it('refuses string booleans before software or Ledger signing', async () => {
+        await expect(
+          EvmSignerUtils.signTypedMessage(
+            wallet,
+            JSON.stringify(permit('false')),
+            version,
+          ),
+        ).rejects.toThrow('Invalid typed data');
+        await expect(
+          EvmSignerUtils.signTypedMessage(
+            ledgerWallet,
+            permit('false'),
+            version,
+          ),
+        ).rejects.toThrow('Invalid typed data');
+        expect(EvmLedgerUtils.signEIP712HashedMessage).not.toHaveBeenCalled();
+      });
+
+      it.each([true, false])('signs the exact boolean %s', async (allowed) => {
+        const data = permit(allowed);
+        const signature = await EvmSignerUtils.signTypedMessage(
+          wallet,
+          data,
+          version,
+        );
+        expect(
+          ethers.verifyTypedData(data.domain, types, data.message, signature),
+        ).toBe(wallet.address);
+
+        await EvmSignerUtils.signTypedMessage(ledgerWallet, data, version);
+        expect(EvmLedgerUtils.signEIP712HashedMessage).toHaveBeenCalledWith(
+          ledgerWallet.path,
+          ethers.TypedDataEncoder.hashDomain(data.domain).slice(2),
+          ethers.TypedDataEncoder.hashStruct('Permit', types, data.message).slice(2),
+        );
+      });
+    },
+  );
+
+  it('keeps the legacy software signing format separate from EIP-712', async () => {
+    const wallet = new ethers.Wallet('0x' + '11'.repeat(32));
+    const data = [{ name: 'text', type: 'string', value: 'false' }];
+    await expect(
+      EvmSignerUtils.signTypedMessage(wallet, data, SignTypedDataVersion.V1),
+    ).resolves.toMatch(/^0x[0-9a-f]{130}$/i);
   });
 
   it('signs typed data v4 with Ledger hashed EIP-712 values', async () => {

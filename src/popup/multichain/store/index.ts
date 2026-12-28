@@ -56,10 +56,13 @@ if (store.getState().hive) {
       previousRpc = activeRpc;
       RpcUtils.saveCurrentRpc(activeRpc);
     }
-    if (activeAccount && previousActiveAccountName !== activeAccount.name) {
+    if (
+      activeAccount?.name &&
+      previousActiveAccountName !== activeAccount.name
+    ) {
       previousActiveAccountName = activeAccount.name;
       ActiveAccountUtils.saveActiveAccountNameInLocalStorage(
-        activeAccount.name as string,
+        activeAccount.name,
       );
     }
     if (previousActiveAccountType !== store.getState().activeAccountType) {

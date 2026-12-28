@@ -1,12 +1,13 @@
 {
   "name": "hive-keychain",
-  "version": "4.1.0",
+  "version": "4.2.1",
   "description": "Hive Keychain extension",
   "main": "index.js",
   "directories": {
     "example": "example"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "dev": "npm outdated; concurrently \"npm:dev:chromium\" \"npm:dev:firefox\"",
     "dev:chromium": "WEBPACK_FS_CACHE=true webpack --config webpack/chromium/webpack.dev.js -w",
     "dev:firefox": "WEBPACK_FS_CACHE=true webpack --config webpack/firefox/webpack.dev.js -w",
@@ -207,6 +208,10 @@
     },
     "uuid": "$uuid",
     "ws": "^8.20.1",
+    "css-what": "8.1.0",
+    "parse5": "8.1.1",
+    "websocket-driver": "0.8.3",
+    "semver@7": "7.8.6",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "9.0.7"
     },

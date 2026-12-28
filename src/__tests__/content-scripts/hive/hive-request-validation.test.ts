@@ -20,6 +20,20 @@ describe('validateHiveRequest', () => {
     },
   );
 
+  it.each([0, 1])('accepts addKeyAuthority weight %s', (weight) => {
+    expect(
+      validateHiveRequest({
+        request_id: 1,
+        type: 'addKeyAuthority',
+        username: 'alice',
+        authorizedKey: 'STM8GC13uCZbP44Hz8G6U1QqH1w7iYgJqQqQqQqQqQqQqQqQqQqQq',
+        role: 'Active',
+        weight,
+        method: 'Active',
+      }).error,
+    ).toBeUndefined();
+  });
+
   it('returns an error for an unknown type instead of throwing', () => {
     expect(() =>
       validateHiveRequest({ ...request, type: 'not-a-keychain-request' }),

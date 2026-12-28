@@ -473,6 +473,7 @@ const Home = ({
     <HomepageContainer datatestId={`${Screen.HOME_PAGE}-page`}>
       {activeAccount &&
         activeAccount.name &&
+        !ActiveAccountUtils.isEmpty(activeAccount) &&
         activeRpc &&
         activeRpc.uri !== 'NULL' && (
           <>

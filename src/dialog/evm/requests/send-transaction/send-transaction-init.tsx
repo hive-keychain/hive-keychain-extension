@@ -6,6 +6,8 @@ import {
 import {
   EvmTransactionType,
   EvmTransactionVerificationInformation,
+  EvmTransactionWarningLevel,
+  EvmTransactionWarningType,
   ProviderTransactionData,
   TransactionConfirmationField,
   TransactionConfirmationFields,
@@ -37,7 +39,10 @@ import Decimal from 'decimal.js';
 import { ethers } from 'ethers';
 import React from 'react';
 import { EvmAddressComponent } from 'src/common-ui/evm/evm-address/evm-address.component';
-import { formatDecodedArgumentDisplayValue } from 'src/dialog/evm/requests/send-transaction/send-transaction-argument-format';
+import {
+  formatDecodedArgumentDisplayValue,
+  isUnknownErc20Precision,
+} from 'src/dialog/evm/requests/send-transaction/send-transaction-argument-format';
 import {
   formatDecodedTupleForConfirmationField,
   isTupleAbiInput,
@@ -136,6 +141,73 @@ const readErc20Metadata = async (
   } catch {
     return {};
   }
+};
+
+const buildFallbackErc20TokenInfo = (
+  chainId: string,
+  contractAddress: string,
+  metadata: { symbol?: string; decimals?: number },
+): EvmSmartContractInfoErc20 => ({
+  type: EVMSmartContractType.ERC20,
+  chainId: String(chainId),
+  contractAddress,
+  name: '',
+  symbol: metadata.symbol ?? '',
+  logo: '',
+  backgroundColor: '',
+  priceUsd: 0,
+  decimals: metadata.decimals ?? 0,
+  ...(metadata.decimals == null ? { decimalsUnknown: true as const } : {}),
+  validated: 0,
+  isProxy: false,
+  proxyTarget: null,
+  possibleSpam: false,
+  verifiedContract: false,
+});
+
+const getKnownTokenDecimals = (
+  usedToken: EvmSmartContractInfo,
+): number | undefined => {
+  if (isUnknownErc20Precision(usedToken)) return undefined;
+  if (usedToken.type === EVMSmartContractType.ERC20) {
+    return (usedToken as EvmSmartContractInfoErc20).decimals;
+  }
+  return 18;
+};
+
+const toHumanTokenAmount = (
+  rawAmount: string | number | bigint,
+  decimals: number,
+) =>
+  new Decimal(rawAmount.toString())
+    .div(new Decimal(10).pow(decimals))
+    .toNumber();
+
+const appendUnknownTokenPrecisionWarning = (
+  field: TransactionConfirmationField,
+  usedToken: EvmSmartContractInfo,
+): TransactionConfirmationField => {
+  if (
+    !isUnknownErc20Precision(usedToken) ||
+    (field.type !== EvmInputDisplayType.BALANCE &&
+      field.name !== 'evm_operation_amount')
+  ) {
+    return field;
+  }
+
+  return {
+    ...field,
+    warnings: [
+      ...(field.warnings ?? []),
+      {
+        ignored: false,
+        level: EvmTransactionWarningLevel.MEDIUM,
+        message: 'evm_warning_unknown_token_precision',
+        type: EvmTransactionWarningType.BASE,
+        warningKey: 'unknownTokenPrecision',
+      },
+    ],
+  };
 };
 
 const formatSwapAmountLeg = async (
@@ -520,32 +592,21 @@ export async function runSendTransactionInit(
         // Case of the execution of a smart contract
         if (params.to) {
           const fetchedContractOnce = (await contractPromise!) ?? undefined;
-          const fallbackTokenInfo: EvmSmartContractInfoErc20 = {
-            type: EVMSmartContractType.ERC20,
-            chainId: String(chainTmp.chainId),
-            contractAddress: tokenAddress!,
-            name: '',
-            symbol: '',
-            logo: '',
-            backgroundColor: '',
-            priceUsd: 0,
-            decimals: 18,
-            validated: 0,
-            isProxy: false,
-            proxyTarget: null,
-            possibleSpam: false,
-            verifiedContract: false,
-          };
           const usedTokenPromise = EvmTokensUtils.getTokenInfo(
             chainTmp.chainId,
             tokenAddress!,
             fetchedContractOnce,
-          ).catch((error) => {
+          ).catch(async (error) => {
             Logger.error(
-              'Failed to resolve token info from light node; using minimal fallback',
+              'Failed to resolve token info from light node; reading ERC20 metadata on chain',
               error,
             );
-            return fallbackTokenInfo as EvmSmartContractInfo;
+            const metadata = await readErc20Metadata(provider, tokenAddress!);
+            return buildFallbackErc20TokenInfo(
+              chainTmp.chainId,
+              tokenAddress!,
+              metadata,
+            );
           });
           const lightNodeAbiPromise = EvmLightNodeUtils.getAbi(
             chainTmp.chainId,
@@ -816,14 +877,17 @@ export async function runSendTransactionInit(
                     typeof argumentValue === 'number' ||
                     typeof argumentValue === 'string')
                 ) {
-                  const decimals =
-                    usedToken.type === EVMSmartContractType.ERC20
-                      ? (usedToken as EvmSmartContractInfoErc20).decimals
-                      : 18;
-                  resolvedTransferAmount = new Decimal(argumentValue.toString())
-                    .div(new Decimal(10).pow(decimals ?? 18))
-                    .toNumber();
-                  setTransferAmount(resolvedTransferAmount);
+                  const decimals = getKnownTokenDecimals(usedToken);
+                  if (decimals != null) {
+                    resolvedTransferAmount = toHumanTokenAmount(
+                      argumentValue,
+                      decimals,
+                    );
+                    setTransferAmount(resolvedTransferAmount);
+                  } else {
+                    resolvedTransferAmount = undefined;
+                    setTransferAmount(undefined);
+                  }
                 }
                 if (input.name === 'tokenId' || input.name === 'id') {
                   tokenId = argumentValue;
@@ -889,22 +953,28 @@ export async function runSendTransactionInit(
                       accounts,
                       transactionHook,
                     );
-                transactionConfirmationFields.otherFields.push({
-                  name: fieldName,
-                  type: resolvedDisplayType,
-                  value: value,
-                  ...(fieldAddress ? { address: fieldAddress } : {}),
-                  warnings: await EvmTransactionParserUtils.getFieldWarnings(
-                    normalizedAbi,
-                    decodedTransactionData.name,
-                    input.type,
-                    input.name,
-                    argumentValue,
-                    chainTmp.chainId,
-                    transactionInfo,
-                    accounts,
+                transactionConfirmationFields.otherFields.push(
+                  appendUnknownTokenPrecisionWarning(
+                    {
+                      name: fieldName,
+                      type: resolvedDisplayType,
+                      value: value,
+                      ...(fieldAddress ? { address: fieldAddress } : {}),
+                      warnings:
+                        await EvmTransactionParserUtils.getFieldWarnings(
+                          normalizedAbi,
+                          decodedTransactionData.name,
+                          input.type,
+                          input.name,
+                          argumentValue,
+                          chainTmp.chainId,
+                          transactionInfo,
+                          accounts,
+                        ),
+                    },
+                    usedToken,
                   ),
-                });
+                );
               }
               if (
                 (contractType === EVMSmartContractType.ERC721 ||
@@ -1050,16 +1120,17 @@ export async function runSendTransactionInit(
                 resolvedReceiver = resolvedTransfer.receiverAddress;
                 setReceiver(resolvedReceiver);
                 tData.to = resolvedTransfer.receiverAddress;
-                const decimals =
-                  usedToken.type === EVMSmartContractType.ERC20
-                    ? (usedToken as EvmSmartContractInfoErc20).decimals
-                    : 18;
-                resolvedTransferAmount = new Decimal(
-                  resolvedTransfer.amountRaw.toString(),
-                )
-                  .div(new Decimal(10).pow(decimals ?? 18))
-                  .toNumber();
-                setTransferAmount(resolvedTransferAmount);
+                const decimals = getKnownTokenDecimals(usedToken);
+                if (decimals != null) {
+                  resolvedTransferAmount = toHumanTokenAmount(
+                    resolvedTransfer.amountRaw,
+                    decimals,
+                  );
+                  setTransferAmount(resolvedTransferAmount);
+                } else {
+                  resolvedTransferAmount = undefined;
+                  setTransferAmount(undefined);
+                }
               }
             }
 

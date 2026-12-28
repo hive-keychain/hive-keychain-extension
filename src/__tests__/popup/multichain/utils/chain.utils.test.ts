@@ -107,6 +107,26 @@ describe('ChainUtils', () => {
     jest.clearAllMocks();
   });
 
+  it('finds configured public EVM chains from the cache without contacting the API', async () => {
+    const { ChainUtils, EvmLightNodeApi, LocalStorageUtils } =
+      await loadTestContext();
+    const dynamicPublic = { ...apiChains[1], chainId: '0x1234' };
+    const custom = { ...apiChains[1], chainId: '0x4321', isCustom: true };
+    LocalStorageUtils.getValueFromLocalStorage.mockImplementation(
+      async (key: LocalStorageKeyEnum) => {
+        if (key === LocalStorageKeyEnum.SETUP_CHAINS) {
+          return ['0x1', '0x1234', '0x4321', apiChains[0].chainId];
+        }
+        if (key === LocalStorageKeyEnum.DEFAULT_CHAINS) {
+          return [...apiChains, dynamicPublic, custom];
+        }
+      },
+    );
+    const chains = await ChainUtils.getConfiguredPublicEvmChains();
+    expect(chains.map((chain) => chain.chainId)).toEqual(['0x1', '0x1234']);
+    expect(EvmLightNodeApi.get).not.toHaveBeenCalled();
+  });
+
   it('loads chains from the API, caches them, and reuses the in-memory list', async () => {
     const { ChainUtils, EvmLightNodeApi, LocalStorageUtils, Logger } =
       await loadTestContext();

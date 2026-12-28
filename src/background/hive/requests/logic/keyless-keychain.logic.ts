@@ -5,6 +5,7 @@ import {
 } from '@background/hive/requests/hive-request-handler';
 import { KeylessKeychainModule } from '@background/keyless-keychain.module';
 import { createOrUpdateDialog } from '@background/multichain/dialog-lifecycle';
+import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
 import {
   KeychainRequest,
   KeychainRequestTypes,
@@ -36,6 +37,7 @@ export const keylessKeychainRequest = async (
       domain,
       tab,
     );
+  if (source.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   if (
     anonymousRequests.includes(request.type) &&
     (!request.username || request.username.trim() === '')
@@ -96,7 +98,12 @@ const createAnonymousKeylessOpPopup = async (
       !keylessAuthData,
       locator,
     );
+    if (
+      source.lifecycleId &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'keyless'))
+    ) return;
   }
+  if (source.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   const callback = async () => {
     chrome.runtime.sendMessage({
       command: DialogCommand.ANONYMOUS_KEYLESS_OP,
@@ -141,7 +148,12 @@ const createRegisterKeylessKeychainPopup = async (
   if (locator) {
     await requestHandler.setIsKeyless(true, locator);
     await requestHandler.setIsWaitingForConfirmation(true, locator);
+    if (
+      source.lifecycleId &&
+      !(await requestHandler.transitionApproval(locator, undefined, 'keyless'))
+    ) return;
   }
+  if (source.lifecycleId && !PendingRequestLifecycle.isCurrent(source)) return;
   const callback = async () => {
     chrome.runtime.sendMessage({
       command: DialogCommand.REGISTER_KEYLESS_KEYCHAIN,

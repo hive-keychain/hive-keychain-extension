@@ -267,7 +267,7 @@ describe('account tests:\n', () => {
     await AccountModule.sendBackImportedAccounts(payload);
   };
 
-  it('enables legacy preference when a full account restore has accounts and no stored value', async () => {
+  it('uses Ask when a full account restore has accounts and no legacy preference', async () => {
     const storage: Record<string, unknown> = {};
 
     await importV2Accounts(storage, [importedEvmAccount], {
@@ -285,12 +285,12 @@ describe('account tests:\n', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'ask',
       },
     });
   });
 
-  it('keeps an explicit legacy preference during a full account restore', async () => {
+  it('normalizes legacy preferences from a full account restore', async () => {
     const storage: Record<string, unknown> = {};
 
     await importV2Accounts(storage, [importedEvmAccount], {
@@ -301,10 +301,8 @@ describe('account tests:\n', () => {
       },
     });
 
-    expect(storage[LocalStorageKeyEnum.EVM_SETTINGS]).toEqual({
-      providerCompatibility: {
-        preferOnLegacyDapps: false,
-      },
+    expect(storage[LocalStorageKeyEnum.EVM_SETTINGS]).toMatchObject({
+      providerCompatibility: { legacyWalletMode: 'browser-default' },
     });
 
     await importV2Accounts(storage, [importedEvmAccount], {
@@ -315,10 +313,8 @@ describe('account tests:\n', () => {
       },
     });
 
-    expect(storage[LocalStorageKeyEnum.EVM_SETTINGS]).toEqual({
-      providerCompatibility: {
-        preferOnLegacyDapps: null,
-      },
+    expect(storage[LocalStorageKeyEnum.EVM_SETTINGS]).toMatchObject({
+      providerCompatibility: { legacyWalletMode: 'ask' },
     });
   });
 
