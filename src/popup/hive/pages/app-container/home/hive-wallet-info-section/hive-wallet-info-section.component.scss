@@ -90,6 +90,31 @@
       padding: 0;
       margin-left: 10px;
     }
+    .layer-two-tabs {
+      display: flex;
+      align-items: center;
+      column-gap: 14px;
+    }
+    .layer-two-tab {
+      display: flex;
+      align-items: center;
+      column-gap: 6px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--main-font-color);
+      white-space: nowrap;
+      cursor: pointer;
+      @include poppins500(13px);
+
+      &:not(.active) {
+        opacity: 0.6;
+      }
+      &:not(.active):hover,
+      &:focus-visible {
+        opacity: 1;
+      }
+    }
     .token-search {
       margin-right: 12px;
     }

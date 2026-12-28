@@ -6,6 +6,16 @@ const Config = {
     rpc: 'https://api.hive-engine.com/rpc',
     maxSpread: 100,
   } as HiveEngineConfig,
+  hiveDex: {
+    rpcs: [
+      'https://rpc.hive-swap.com',
+      'https://swap.atexoras.com:8443',
+      'https://rpc.herman-german.com',
+    ],
+    timeoutMs: 5000,
+    // images.hive.blog refuses images that are not used in a Hive post.
+    imageProxy: 'https://images.ecency.com/0x0/',
+  },
   claims: {
     FREQUENCY: +(process.env.DEV_CLAIM_FREQUENCY || 10),
     freeAccount: {

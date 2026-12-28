@@ -4922,6 +4922,14 @@
     "message": "Sie haben keine Hive-Engine Token. Sie können welche über unseren Swap kaufen.",
     "description": "When no token available"
   },
+  "html_hivedex_tokens_none_available": {
+    "message": "Sie haben keine HiveDEX-Token.",
+    "description": "When no HiveDEX token available"
+  },
+  "html_hivedex_tokens_error": {
+    "message": "HiveDEX-Guthaben konnten nicht geladen werden. Bitte versuchen Sie es später erneut.",
+    "description": "When no HiveDEX node replied"
+  },
   "html_tokens_issuer": {
     "message": "Aussteller",
     "description": "Token issuer"

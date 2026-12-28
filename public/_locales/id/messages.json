@@ -4922,6 +4922,14 @@
     "message": "Anda tidak memiliki token Hive Engine. Anda dapat membelinya melalui fitur tukar tambah kami.",
     "description": "When no token available"
   },
+  "html_hivedex_tokens_none_available": {
+    "message": "Anda tidak memiliki token HiveDEX.",
+    "description": "When no HiveDEX token available"
+  },
+  "html_hivedex_tokens_error": {
+    "message": "Saldo HiveDEX tidak dapat dimuat. Silakan coba lagi nanti.",
+    "description": "When no HiveDEX node replied"
+  },
   "html_tokens_issuer": {
     "message": "Penerbit",
     "description": "Token issuer"

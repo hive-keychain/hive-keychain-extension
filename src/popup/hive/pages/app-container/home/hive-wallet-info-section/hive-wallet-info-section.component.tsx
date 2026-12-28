@@ -7,6 +7,7 @@ import {
   loadTokensMarket,
   loadUserTokens,
 } from '@popup/hive/actions/token.actions';
+import { HiveDexTokensComponent } from '@popup/hive/pages/app-container/home/hive-wallet-info-section/hive-dex-tokens/hive-dex-tokens.component';
 import { HiveWalletInfoSectionItemComponent } from '@popup/hive/pages/app-container/home/hive-wallet-info-section/hive-wallet-info-section-item/hive-wallet-info-section-item.component';
 import TokensUtils from '@popup/hive/utils/tokens.utils';
 import { navigateTo } from '@popup/multichain/actions/navigation.actions';
@@ -28,6 +29,21 @@ import FormatUtils from 'src/utils/format.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
+
+enum LayerTwoTab {
+  HIVE_ENGINE = 'hive-engine',
+  HIVE_DEX = 'hive-dex',
+}
+
+const LAYER_TWO_TABS = [
+  { tab: LayerTwoTab.HIVE_DEX, label: 'HiveDEX', icon: SVGIcons.HIVE_DEX },
+  {
+    tab: LayerTwoTab.HIVE_ENGINE,
+    label: 'Hive Engine',
+    icon: SVGIcons.HIVE_ENGINE,
+  },
+];
+
 interface WalletSectionRefsProps {
   walletScrollRef?: React.RefObject<HTMLDivElement>;
 }
@@ -56,6 +72,7 @@ const WalletInfoSection = ({
   const [hiddenTokens, setHiddenTokens] = useState<string[]>([]);
   const [tokenFilter, setTokenFilter] = useState('');
   const [showSearchHE, setShowSearchHE] = useState(false);
+  const [activeTab, setActiveTab] = useState(LayerTwoTab.HIVE_ENGINE);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadHiddenTokens = async () => {
@@ -193,9 +210,23 @@ const WalletInfoSection = ({
           }
         />
         <div className="hive-engine-separator">
-          <span>
-            <SVGIcon icon={SVGIcons.HIVE_ENGINE} className="no-pointer" />
-          </span>
+          <div className="layer-two-tabs" role="tablist">
+            {LAYER_TWO_TABS.map(({ tab, label, icon }) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                aria-label={label}
+                title={label}
+                data-testid={`layer-two-tab-${tab}`}
+                className={`layer-two-tab ${activeTab === tab ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab)}>
+                <SVGIcon icon={icon} />
+                {(activeTab === tab || !showSearchHE) && <span>{label}</span>}
+              </button>
+            ))}
+          </div>
           <div className="line" />
 
           <InputComponent
@@ -226,15 +257,25 @@ const WalletInfoSection = ({
             }}
           />
 
-          <SVGIcon
-            icon={SVGIcons.WALLET_SETTINGS}
-            dataTestId="tokens-settings-icon"
-            onClick={() => {
-              navigateTo(Screen.TOKENS_FILTER);
-            }}
-          />
+          {activeTab === LayerTwoTab.HIVE_ENGINE && (
+            <SVGIcon
+              icon={SVGIcons.WALLET_SETTINGS}
+              dataTestId="tokens-settings-icon"
+              onClick={() => {
+                navigateTo(Screen.TOKENS_FILTER);
+              }}
+            />
+          )}
         </div>
-        {!userTokens.loading &&
+        {activeTab === LayerTwoTab.HIVE_DEX && activeAccount.name && (
+          <HiveDexTokensComponent
+            key={activeAccount.name}
+            username={activeAccount.name}
+            tokenFilter={tokenFilter}
+          />
+        )}
+        {activeTab === LayerTwoTab.HIVE_ENGINE &&
+          !userTokens.loading &&
           allTokens?.length > 0 &&
           filteredTokenList &&
           filteredTokenList.length > 0 && (
@@ -261,8 +302,11 @@ const WalletInfoSection = ({
               />
             </>
           )}
-        {userTokens.loading && <RotatingLogoComponent />}
-        {!userTokens.loading &&
+        {activeTab === LayerTwoTab.HIVE_ENGINE && userTokens.loading && (
+          <RotatingLogoComponent />
+        )}
+        {activeTab === LayerTwoTab.HIVE_ENGINE &&
+          !userTokens.loading &&
           filteredTokenList &&
           filteredTokenList.length === 0 && (
             <div className="no-token">
