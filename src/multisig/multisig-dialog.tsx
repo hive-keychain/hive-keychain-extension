@@ -172,6 +172,13 @@ const MultisigDialog = () => {
                 />
                 <Separator type={'horizontal'} fullSize />
                 <RequestItem
+                  title="multisig_requested_key_type"
+                  content={I18nUtils.getMessage(
+                    data.signatureRequest.keyType.toLowerCase(),
+                  )}
+                />
+                <Separator type={'horizontal'} fullSize />
+                <RequestItem
                   title="multisig_initiator"
                   content={`@${data.signatureRequest.initiator}`}
                 />

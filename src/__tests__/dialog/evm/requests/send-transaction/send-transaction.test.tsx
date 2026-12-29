@@ -22,6 +22,8 @@ import { SVGIcons } from 'src/common-ui/icons.enum';
 
 import { I18nUtils } from 'src/utils/i18n.utils';
 const mockParseTransaction = jest.fn();
+const mockErc20Symbol = jest.fn();
+const mockErc20Decimals = jest.fn();
 const mockBalanceChangeCard = jest.fn(({ balanceInfo }) => (
   <div data-testid="balance-card">{JSON.stringify(balanceInfo)}</div>
 ));
@@ -106,6 +108,8 @@ jest.mock('ethers', () => {
         interface: {
           parseTransaction: mockParseTransaction,
         },
+        symbol: (...args: unknown[]) => mockErc20Symbol(...args),
+        decimals: (...args: unknown[]) => mockErc20Decimals(...args),
       })),
     },
   };
@@ -209,6 +213,10 @@ describe('send-transaction proxy tests:\n', () => {
     transactionHook.hasWarning.mockReturnValue(false);
     (useTransactionHook as jest.Mock).mockReturnValue(transactionHook);
     mockGasFeePanel.mockClear();
+    mockErc20Symbol.mockReset();
+    mockErc20Decimals.mockReset();
+    mockErc20Symbol.mockRejectedValue(new Error('symbol unavailable'));
+    mockErc20Decimals.mockRejectedValue(new Error('decimals unavailable'));
     jest.spyOn(ChainUtils, 'getChain').mockResolvedValue({
       chainId: '1',
       defaultTransactionType: EvmTransactionType.EIP_1559,
@@ -2170,5 +2178,159 @@ describe('send-transaction proxy tests:\n', () => {
       expect(screen.queryByTestId('dialog-confirm')).toBeNull(),
     );
     expect(transactionHook.handleOnConfirmClick).not.toHaveBeenCalled();
+  });
+
+  describe('ERC20 amount display when token lookup fails', () => {
+    const tokenAddress = '0x00000000000000000000000000000000000000aa';
+    const recipientAddress = '0x00000000000000000000000000000000000000ab';
+    const rawUsdcAmount = 1000000000n;
+    const transferAbi = [
+      {
+        inputs: [
+          { name: 'to', type: 'address' },
+          { name: 'amount', type: 'uint256' },
+        ],
+        name: 'transfer',
+        outputs: [{ name: '', type: 'bool' }],
+        type: 'function',
+      },
+    ];
+
+    const renderUsdcTransfer = () => {
+      render(
+        <SendTransaction
+          accounts={[
+            {
+              wallet: {
+                address: '0x00000000000000000000000000000000000000ff',
+                mnemonic: { phrase: 'test phrase' },
+              },
+            } as any,
+          ]}
+          afterCancel={jest.fn()}
+          data={{ dappInfo: { domain: 'app.example' }, tab: 1 } as any}
+          request={
+            {
+              chainId: '1',
+              params: [
+                {
+                  data: '0xa9059cbb',
+                  from: '0x00000000000000000000000000000000000000ff',
+                  gasLimit: 21000,
+                  maxFeePerGas: '1',
+                  maxPriorityFeePerGas: '1',
+                  to: tokenAddress,
+                  type: EvmTransactionType.EIP_1559,
+                  value: '0',
+                },
+              ],
+              request_id: 1,
+            } as any
+          }
+        />,
+      );
+    };
+
+    const getAmountField = () =>
+      lastSetFieldsPayload().otherFields.find(
+        (field: any) => field.name === 'evm_operation_amount',
+      );
+
+    beforeEach(() => {
+      jest.spyOn(EvmLightNodeUtils, 'getAbi').mockResolvedValue(transferAbi);
+      jest
+        .spyOn(EvmTransactionParserUtils, 'verifyTransactionInformation')
+        .mockResolvedValue({} as any);
+      jest
+        .spyOn(EvmTransactionParserUtils, 'enrichVerificationForAddresses')
+        .mockImplementation(async (verification) => verification);
+      jest
+        .spyOn(EvmTransactionParserUtils, 'getSmartContractWarningAndInfo')
+        .mockResolvedValue({ information: [], warnings: [] });
+      jest
+        .spyOn(EvmTransactionParserUtils, 'getFieldWarnings')
+        .mockResolvedValue([]);
+      jest
+        .spyOn(EvmAddressesUtils, 'validateTransferRecipient')
+        .mockResolvedValue({
+          address: recipientAddress,
+          valid: true,
+        } as any);
+      jest
+        .spyOn(EvmTransactionParserUtils, 'parseArgs')
+        .mockReturnValue([recipientAddress, rawUsdcAmount]);
+      mockParseTransaction.mockReturnValue({
+        args: {
+          0: recipientAddress,
+          1: rawUsdcAmount,
+          toArray: () => [recipientAddress, rawUsdcAmount],
+        },
+        fragment: {
+          inputs: [
+            { name: 'to', type: 'address' },
+            { name: 'amount', type: 'uint256' },
+          ],
+        },
+        name: 'transfer',
+        signature: 'transfer(address,uint256)',
+        value: 0,
+      });
+    });
+
+    it('shows 1,000 USDC when token lookup succeeds with 6 decimals', async () => {
+      renderUsdcTransfer();
+
+      await waitFor(() => expect(transactionHook.setFields).toHaveBeenCalled());
+
+      const amountField = getAmountField();
+      expect(amountField.value).toContain('1,000');
+      expect(amountField.value).toContain('USDC');
+      expect(amountField.value).not.toContain('0.000000001');
+    });
+
+    it('reads on-chain decimals when token lookup fails and shows 1,000 USDC', async () => {
+      const lookupError = new Error('Unknown chainId');
+      jest.spyOn(EvmLightNodeUtils, 'getContract').mockRejectedValue(lookupError);
+      jest.spyOn(EvmTokensUtils, 'getTokenInfo').mockRejectedValue(lookupError);
+      mockErc20Symbol.mockResolvedValue('USDC');
+      mockErc20Decimals.mockResolvedValue(6n);
+
+      renderUsdcTransfer();
+
+      await waitFor(() => expect(transactionHook.setFields).toHaveBeenCalled());
+
+      const amountField = getAmountField();
+      expect(amountField.value).toContain('1,000');
+      expect(amountField.value).toContain('USDC');
+      expect(amountField.value).not.toContain('0.000000001');
+      expect(
+        amountField.warnings?.some(
+          (warning: any) =>
+            warning.message === 'evm_warning_unknown_token_precision',
+        ),
+      ).toBeFalsy();
+    });
+
+    it('shows the raw amount and an unknown-precision warning when decimals cannot be resolved', async () => {
+      const lookupError = new Error('Unknown chainId');
+      jest.spyOn(EvmLightNodeUtils, 'getContract').mockRejectedValue(lookupError);
+      jest.spyOn(EvmTokensUtils, 'getTokenInfo').mockRejectedValue(lookupError);
+
+      renderUsdcTransfer();
+
+      await waitFor(() => expect(transactionHook.setFields).toHaveBeenCalled());
+
+      const amountField = getAmountField();
+      expect(amountField.value).toContain('1,000,000,000');
+      expect(amountField.value).not.toContain('0.000000001');
+      expect(amountField.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'evm_warning_unknown_token_precision',
+            level: 'medium',
+          }),
+        ]),
+      );
+    });
   });
 });

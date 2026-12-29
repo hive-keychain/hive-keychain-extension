@@ -3,6 +3,7 @@ import {
   signTypedData,
   SignTypedDataVersion,
   TypedDataUtils,
+  TypedDataV1,
 } from '@metamask/eth-sig-util';
 import {
   EvmAccountSource,
@@ -19,7 +20,7 @@ import {
   Wallet,
 } from 'ethers';
 import { createSigningMessageUtils } from 'hive-keychain-commons/lib/evm/signing-message.utils';
-import { getTypedDataMessage } from 'hive-keychain-commons/lib/evm/typed-data-message.utils';
+import { EvmTypedDataUtils } from 'src/utils/evm/evm-typed-data.utils';
 
 const { getMessageHex } = createSigningMessageUtils({
   isHexString: ethers.isHexString,
@@ -120,6 +121,15 @@ const signMessage = async (wallet: EvmWallet, message: string) => {
   });
 };
 
+const parseLegacyTypedData = (message: string | object): TypedDataV1 => {
+  const data: unknown =
+    typeof message === 'string' ? JSON.parse(message) : message;
+  if (!Array.isArray(data)) {
+    throw new Error('Invalid typed data');
+  }
+  return data;
+};
+
 const getLedgerTransactionData = (data: TransactionRequest['data']) => {
   if (data == null || data === '') {
     return '0x';
@@ -156,7 +166,7 @@ const signTypedMessage = async (
       throw error;
     }
 
-    const typedMessage = getTypedDataMessage(message) as any;
+    const typedMessage = EvmTypedDataUtils.parseEip712Message(message);
     const domainSeparatorHex = TypedDataUtils.eip712DomainHash(
       typedMessage,
       version,
@@ -175,9 +185,13 @@ const signTypedMessage = async (
     return formatLedgerSignature(signature).serialized;
   }
 
+  const data =
+    version === SignTypedDataVersion.V1
+      ? parseLegacyTypedData(message)
+      : EvmTypedDataUtils.parseEip712Message(message);
   return signTypedData({
     privateKey: Buffer.from(getPrivateKey(wallet).substring(2), 'hex'),
-    data: getTypedDataMessage(message) as any,
+    data,
     version,
   });
 };

@@ -23,7 +23,7 @@ import React, { useLayoutEffect, useEffect, useState } from 'react';
 import { ConnectedProps, connect, useStore } from 'react-redux';
 import { SVGIcons } from 'src/common-ui/icons.enum';
 import { MenuItemComponent } from 'src/common-ui/menu/menu-item/menu-item.component';
-import { SVGIcon } from 'src/common-ui/svg-icon/svg-icon.component';
+import { SelectionCardComponent } from 'src/common-ui/selection-card/selection-card.component';
 import { MenuItem } from 'src/interfaces/menu-item.interface';
 import { HtmlUtils } from 'src/utils/html.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
@@ -179,16 +179,6 @@ const AddAccountMain = ({
     navigateTo(Screen.ACCOUNT_PAGE_KEYLESS_KEYCHAIN);
   };
 
-  const getAddAccountTypeCardClassName = (
-    accountType: ChainType.HIVE | ChainType.EVM,
-  ) => {
-    const classNames = ['add-account-type-card'];
-    if (selectedAccountType === accountType) {
-      classNames.push('selected');
-    }
-    return classNames.join(' ');
-  };
-
   const handleMenuItemClick = async (menuItem: MenuItem) => {
     if (
       menuItem.sidePanelHash &&
@@ -324,23 +314,21 @@ const AddAccountMain = ({
       className="add-account-page"
       data-testid={`${Screen.ACCOUNT_PAGE_INIT_ACCOUNT}-page`}>
       <div className="add-account-type-selector">
-        <button
-          className={getAddAccountTypeCardClassName(ChainType.HIVE)}
-          data-testid="add-account-type-hive"
-          onClick={() => setSelectedAccountType(ChainType.HIVE)}
-          type="button">
-          <SVGIcon icon={SVGIcons.BLOCKCHAIN_HIVE} className="hive-icon" />
-          <span>{ChainType.HIVE}</span>
-        </button>
-        <button
-          className={getAddAccountTypeCardClassName(ChainType.EVM)}
-          data-testid="add-account-type-evm"
-          data-guided-tour={GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM}
-          onClick={() => setSelectedAccountType(ChainType.EVM)}
-          type="button">
-          <SVGIcon icon={SVGIcons.BLOCKCHAIN_ETHEREUM} />
-          <span>{ChainType.EVM}</span>
-        </button>
+        <SelectionCardComponent
+          label={ChainType.HIVE}
+          icon={SVGIcons.BLOCKCHAIN_HIVE}
+          selected={selectedAccountType === ChainType.HIVE}
+          dataTestId="add-account-type-hive"
+          onSelect={() => setSelectedAccountType(ChainType.HIVE)}
+        />
+        <SelectionCardComponent
+          label={ChainType.EVM}
+          icon={SVGIcons.BLOCKCHAIN_ETHEREUM}
+          selected={selectedAccountType === ChainType.EVM}
+          dataTestId="add-account-type-evm"
+          guidedTourTarget={GuidedTourTarget.ADD_ACCOUNT_TYPE_EVM}
+          onSelect={() => setSelectedAccountType(ChainType.EVM)}
+        />
       </div>
       {selectedAccountType === ChainType.HIVE
         ? renderHiveAccountOptions()

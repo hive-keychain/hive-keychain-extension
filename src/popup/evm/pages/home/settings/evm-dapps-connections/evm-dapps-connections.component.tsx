@@ -406,7 +406,7 @@ const EvmDappsConnections = ({
           <div className="evm-dapps-connections-list">
             {connections.map((connection) => (
               <div
-                className="evm-dapps-connections-item"
+                className="evm-dapp-card evm-dapps-connections-item"
                 data-testid="evm-dapps-connection"
                 key={connection.subdomain}
                 role="button"
@@ -427,9 +427,9 @@ const EvmDappsConnections = ({
                       : connection.subdomain,
                   );
                 }}>
-                <div className="evm-dapps-connections-item-main">
+                <div className="evm-dapp-card-identity">
                   <SafeImage
-                    className="evm-dapps-connections-favicon"
+                    className="evm-dapp-card-favicon"
                     data-testid="evm-dapps-connection-favicon"
                     src={EvmDappUtils.getEvmDappConnectionIconUrl(
                       connection.subdomain,
@@ -438,7 +438,7 @@ const EvmDappsConnections = ({
                     alt=""
                   />
                   <div
-                    className="evm-dapps-connections-subdomain"
+                    className="evm-dapp-card-site"
                     data-testid="evm-dapps-connection-subdomain">
                     {connection.subdomain}
                   </div>
@@ -486,7 +486,7 @@ const EvmDappsConnections = ({
           <div className="dapp-status-details-wrapper">
             <div className="popup-title">
               <SafeImage
-                className="evm-dapps-connections-favicon"
+                className="evm-dapp-card-favicon"
                 alt=""
                 src={EvmDappUtils.getEvmDappConnectionIconUrl(
                   selectedConnection.subdomain,
@@ -582,7 +582,7 @@ const EvmDappsConnections = ({
                         key={chainId}>
                         <div className="evm-dapps-connections-chain">
                           <ChainLogo
-                            className="evm-dapps-connections-favicon"
+                            className="evm-dapp-card-favicon"
                             chainName={chain?.name ?? chainId}
                             logoUri={chain?.logo}
                           />

@@ -955,4 +955,42 @@ describe('account.utils tests:\n', () => {
       expect(result.percentage).toBe(0);
     });
   });
+
+  describe('processKeyAuthorityUpdate weight', () => {
+    const authorizedKey =
+      'STM8GC13uCZbP44Hz8G6U1QqH1w7iYgJqQqQqQqQqQqQqQqQqQqQq';
+    const userAccount = {
+      active: {
+        weight_threshold: 5,
+        account_auths: [],
+        key_auths: [],
+      },
+      posting: {
+        weight_threshold: 1,
+        account_auths: [],
+        key_auths: [],
+      },
+    } as unknown as ExtendedAccount;
+
+    it('keeps an explicit weight of 0 instead of the role threshold', async () => {
+      const result = await AccountUtils.processKeyAuthorityUpdate(
+        objects.clone(userAccount) as ExtendedAccount,
+        'active',
+        authorizedKey,
+        0,
+      );
+
+      expect(result.active.key_auths).toEqual([[authorizedKey, 0]]);
+    });
+
+    it('uses the role threshold when the weight is omitted', async () => {
+      const result = await AccountUtils.processKeyAuthorityUpdate(
+        objects.clone(userAccount) as ExtendedAccount,
+        'active',
+        authorizedKey,
+      );
+
+      expect(result.active.key_auths).toEqual([[authorizedKey, 5]]);
+    });
+  });
 });

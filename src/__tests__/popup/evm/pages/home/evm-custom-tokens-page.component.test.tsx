@@ -162,7 +162,7 @@ describe('EvmCustomTokensPageComponent', () => {
         displayNonVerifiedContracts: false,
       },
       providerCompatibility: {
-        preferOnLegacyDapps: true,
+        legacyWalletMode: 'prefer-keychain',
       },
     });
     jest

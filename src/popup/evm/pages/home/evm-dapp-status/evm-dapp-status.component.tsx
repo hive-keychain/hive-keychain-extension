@@ -1,6 +1,8 @@
 import { setAccountsForOrigin } from '@background/evm/evm-provider-state.utils';
 import { EvmScreen } from '@popup/evm/reference-data/evm-screen.enum';
 import { EvmWalletUtils } from '@popup/evm/utils/wallet.utils';
+import { LegacyWalletSiteChoice } from '@popup/evm/pages/home/evm-dapp-status/legacy-wallet-site-choice.component';
+import { LegacyWalletSettingsUtils } from '@popup/evm/utils/legacy-wallet-settings.utils';
 import { navigateTo } from '@popup/multichain/actions/navigation.actions';
 import { RootState } from '@popup/multichain/store';
 import React, { useEffect, useState } from 'react';
@@ -94,6 +96,7 @@ const EvmDappStatus = ({
   if (!dapp?.url) return null;
 
   const dappHostname = getHostnameFromUrl(dapp.url);
+  const dappOrigin = getCurrentOrigin();
   const dappName = dappHostname || dapp.url;
   const fallbackDappIconUrl = dappHostname
     ? EvmDappUtils.getEvmDappFaviconUrl(dappHostname)
@@ -150,6 +153,7 @@ const EvmDappStatus = ({
             <div className="caption">
               {I18nUtils.getMessage('popup_html_evm_dapp_status_caption')}
             </div>
+            {LegacyWalletSettingsUtils.isSiteOrigin(dappOrigin) && <LegacyWalletSiteChoice key={dappOrigin} origin={dappOrigin} />}
             <div className="accounts-section">
               {connectedAccounts.length ? (
                 <div className="account-section-title">

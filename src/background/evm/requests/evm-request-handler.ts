@@ -4,6 +4,7 @@ import { syncSharedDialogWindow } from '@background/multichain/dialog-coordinato
 import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
+import { PendingRequestStorageUtils } from '@background/multichain/pending-request-storage.utils';
 import {
   getPendingRequestLocator,
   getPendingRequestSource,
@@ -386,7 +387,10 @@ export class EvmRequestHandler {
         LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
       );
       const removed: EvmRequestData[] = [];
-      const storedRequests: EvmRequestData[] = params?.requestsData ?? [];
+      const storedRequests =
+        PendingRequestStorageUtils.getStoredRequestEntries<EvmRequestData>(
+          params,
+        ) ?? [];
       const requestsData = storedRequests.filter((request) => {
         if (!matches(request)) return true;
         removed.push(request);
@@ -406,7 +410,10 @@ export class EvmRequestHandler {
     const params = await LocalStorageUtils.getValueFromLocalStorage(
       LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
     );
-    return params?.requestsData ?? [];
+    return (
+      PendingRequestStorageUtils.getStoredRequestEntries<EvmRequestData>(params) ??
+      []
+    );
   }
 
   static async removeApplyingDialogApproval(
@@ -459,9 +466,13 @@ export class EvmRequestHandler {
 
     const handler = new EvmRequestHandler();
     handler.windowId = windowId;
-    if (requestHandlersParams) {
-      const requestsData = requestHandlersParams.requestsData.filter(
-        (requestData: EvmRequestData) =>
+    const storedRequests =
+      PendingRequestStorageUtils.getStoredRequestEntries<EvmRequestData>(
+        requestHandlersParams,
+      );
+    if (storedRequests) {
+      const requestsData = storedRequests.filter(
+        (requestData) =>
           hasPendingRequestDocumentIdentity(
             requestData.dappInfo?.requestSource,
           ),
@@ -506,7 +517,9 @@ export class EvmRequestHandler {
           LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
         );
       const requestsData =
-        requestHandlersParams?.requestsData ??
+        PendingRequestStorageUtils.getStoredRequestEntries<EvmRequestData>(
+          requestHandlersParams,
+        ) ??
         handler.requestsData.filter(
           (request) => !request.dappInfo?.requestSource?.lifecycleId,
         );

@@ -3,9 +3,7 @@ import { BackgroundMessage } from '@background/multichain/background-message.int
 import Hive from '@engrave/ledger-app-hive';
 import type { ExtendedAccount, Operation, Transaction } from '@hiveio/dhive';
 import {
-  HiveTxBroadcastErrorResponse,
   HiveTxBroadcastResult,
-  HiveTxBroadcastSuccessResponse,
   TransactionResult,
 } from '@interfaces/hive-tx.interface';
 import { Key, TransactionOptions } from '@interfaces/keys.interface';
@@ -59,61 +57,42 @@ const sendOperation = async (
     key,
     options,
   );
-  if (transactionResult) {
-    if (transactionResult.isUsingMultisig) {
-      return {
-        id: transactionResult.tx_id,
-        tx_id: transactionResult.tx_id,
-        isUsingMultisig: true,
-      };
-    } else {
-      return {
-        id: transactionResult.tx_id,
-        tx_id: transactionResult.tx_id,
-        confirmed: confirmation
-          ? await confirmTransaction(transactionResult.tx_id)
-          : false,
-      } as TransactionResult;
-    }
-  } else {
+  if (!transactionResult) {
     return null;
   }
+  if (transactionResult.isUsingMultisig) {
+    return {
+      id: transactionResult.tx_id,
+      tx_id: transactionResult.tx_id,
+      isUsingMultisig: true,
+    };
+  }
+  return getTransactionResult(transactionResult, confirmation);
 };
 
 const createHiveTransaction = async (
   operations: Operation[],
   expirationMinutes: number,
-) => {
-  const hiveTransaction = new HiveTransaction();
-  const transaction = await hiveTransaction.create(
-    operations,
-    expirationMinutes * MINUTE,
-  );
-  return { hiveTransaction, transaction };
-};
+) =>
+  withRpcFailover(async () => {
+    const hiveTransaction = new HiveTransaction();
+    const transaction = await hiveTransaction.create(
+      operations,
+      expirationMinutes * MINUTE,
+    );
+    return { hiveTransaction, transaction };
+  });
 
 const createTransaction = async (operations: Operation[]) => {
-  const { transaction } = await withRpcFailover(() =>
-    createHiveTransaction(
-      operations,
-      Config.transactions.expirationTimeInMinutes,
-    ),
+  const { transaction } = await createHiveTransaction(
+    operations,
+    Config.transactions.expirationTimeInMinutes,
   );
   Logger.log(`length of transaction => ${JSON.stringify(transaction).length}`);
   return transaction;
 };
 
 const createSignAndBroadcastTransaction = async (
-  operations: Operation[],
-  key: Key,
-  options?: TransactionOptions,
-): Promise<HiveTxBroadcastResult | undefined> => {
-  return withRpcFailover(() =>
-    createSignAndBroadcastTransactionOnCurrentRpc(operations, key, options),
-  );
-};
-
-const createSignAndBroadcastTransactionOnCurrentRpc = async (
   operations: Operation[],
   key: Key,
   options?: TransactionOptions,
@@ -239,54 +218,85 @@ const createSignAndBroadcastTransactionOnCurrentRpc = async (
       throw new Error('html_popup_error_while_signing_transaction');
     }
   }
+  return broadcastSignedTransaction(hiveTransaction);
+};
+
+const unknownTransactionStatus = (transactionId: string) =>
+  new KeychainError('hive_tx_status_unknown', [], {
+    status: 'unknown',
+    tx_id: transactionId,
+  });
+
+const broadcastSignedTransaction = async (
+  hiveTransaction: HiveTransaction,
+): Promise<HiveTxBroadcastResult> => {
   let response;
   try {
     response = await hiveTransaction.broadcast();
-    if ((response as HiveTxBroadcastSuccessResponse).result) {
-      const result = (response as HiveTxBroadcastSuccessResponse).result;
-      return {
-        ...result,
-      };
-    }
   } catch (err) {
     Logger.error(err);
-    if (isRpcNetworkError(err)) {
-      throw err;
+    if (!isRpcNetworkError(err)) {
+      throw new Error('html_popup_error_while_broadcasting');
     }
-    throw new Error('html_popup_error_while_broadcasting');
+    // The node may have accepted the transaction. Only retry reads for its
+    // original id. Recreating it can change the reference block and expiration.
+    let txId: string;
+    try {
+      txId = hiveTransaction.digest().txId;
+    } catch (digestError) {
+      Logger.error('Unable to derive Hive transaction ID', digestError);
+      throw new KeychainError('hive_tx_status_unknown');
+    }
+    if (await confirmTransaction(txId)) {
+      return { tx_id: txId, status: 'confirmed' };
+    }
+    throw unknownTransactionStatus(txId);
   }
-  response = response as HiveTxBroadcastErrorResponse;
-  if (response.error) {
+  if ('error' in response) {
     Logger.error('Error during broadcast', response.error);
     throw ErrorUtils.parse(response.error);
   }
+  return response.result;
 };
-/* istanbul ignore next */
-const confirmTransaction = async (transactionId: string) => {
-  let response = null;
-  const MAX_RETRY_COUNT = 6;
-  let retryCount = 0;
-  do {
-    response = await call('transaction_status_api.find_transaction', {
-      transaction_id: transactionId,
-    });
-    await AsyncUtils.sleep(1000);
-    retryCount++;
-  } while (
-    ['within_mempool', 'unknown'].includes(response.result.status) &&
-    retryCount < MAX_RETRY_COUNT
-  );
-  if (
-    ['within_reversible_block', 'within_irreversible_block'].includes(
-      response.result.status,
-    )
-  ) {
-    Logger.info('Transaction confirmed');
-    return true;
-  } else {
-    Logger.error(`Transaction failed with status: ${response.result.status}`);
-    return false;
+
+const getTransactionResult = async (
+  { tx_id, status }: HiveTxBroadcastResult,
+  confirmation?: boolean,
+): Promise<TransactionResult> => ({
+  id: tx_id,
+  tx_id,
+  confirmed:
+    status === 'confirmed' ||
+    (!!confirmation && (await confirmTransaction(tx_id))),
+});
+
+const confirmTransaction = async (transactionId: string): Promise<boolean> => {
+  const MAX_ATTEMPTS = 6;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    if (attempt > 0) {
+      await AsyncUtils.sleep(1000);
+    }
+    let status: string;
+    try {
+      status = await HiveTxUtils.getData(
+        'transaction_status_api.find_transaction',
+        { transaction_id: transactionId },
+        'status',
+      );
+    } catch (err) {
+      Logger.error('Unable to check Hive transaction status', err);
+      throw unknownTransactionStatus(transactionId);
+    }
+    if (
+      ['within_reversible_block', 'within_irreversible_block'].includes(status)
+    ) {
+      return true;
+    }
+    if (!['within_mempool', 'unknown'].includes(status)) {
+      return false;
+    }
   }
+  return false;
 };
 
 const signTransaction = async (tx: Transaction, key: Key) => {
@@ -331,21 +341,7 @@ const broadcastAndConfirmTransactionWithSignature = async (
   signature: string | string[],
   confirmation?: boolean,
 ): Promise<TransactionResult | undefined> => {
-  return withRpcFailover(() =>
-    broadcastAndConfirmTransactionWithSignatureOnCurrentRpc(
-      transaction,
-      signature,
-      confirmation,
-    ),
-  );
-};
-
-const broadcastAndConfirmTransactionWithSignatureOnCurrentRpc = async (
-  transaction: Transaction,
-  signature: string | string[],
-  confirmation?: boolean,
-): Promise<TransactionResult | undefined> => {
-  let hiveTransaction = new HiveTransaction(transaction);
+  const hiveTransaction = new HiveTransaction(transaction);
   if (typeof signature === 'string') {
     hiveTransaction.addSignature(signature);
   } else {
@@ -353,33 +349,8 @@ const broadcastAndConfirmTransactionWithSignatureOnCurrentRpc = async (
       hiveTransaction.addSignature(si);
     }
   }
-  let response;
-  try {
-    response = await hiveTransaction.broadcast();
-    if ((response as HiveTxBroadcastSuccessResponse).result) {
-      const transactionResult: HiveTxBroadcastResult = (
-        response as HiveTxBroadcastSuccessResponse
-      ).result;
-      return {
-        id: transactionResult.tx_id,
-        tx_id: transactionResult.tx_id,
-        confirmed: confirmation
-          ? await confirmTransaction(transactionResult.tx_id)
-          : false,
-      } as TransactionResult;
-    }
-  } catch (err) {
-    Logger.error(err);
-    if (isRpcNetworkError(err)) {
-      throw err;
-    }
-    throw new Error('html_popup_error_while_broadcasting');
-  }
-  response = response as HiveTxBroadcastErrorResponse;
-  if (response.error) {
-    Logger.error('Error during broadcast', response.error);
-    throw ErrorUtils.parse(response.error);
-  }
+  const result = await broadcastSignedTransaction(hiveTransaction);
+  return getTransactionResult(result, confirmation);
 };
 /* istanbul ignore next */
 const getData = async (

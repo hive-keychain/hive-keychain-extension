@@ -4750,6 +4750,10 @@
     "message": "See transaction",
     "description": "swap see transaction"
   },
+  "hive_tx_status_unknown": {
+    "message": "交易狀態不明。請先查看帳戶交易紀錄，再決定是否重新傳送。",
+    "description": "A Hive broadcast may have succeeded despite a network error."
+  },
   "hive_tx_network_error": {
     "message": "網路超時錯誤：請檢查您的網路連接！",
     "description": "General word"
@@ -6299,8 +6303,8 @@
     "description": "Possible duplicated malicious transaction title"
   },
   "evm_warning_possible_duplicated_transaction": {
-    "message": "此交易與你處理過的一筆交易相似。可能是惡意交易。",
-    "description": "Possible duplicated malicious transaction"
+    "message": "你最近在此網站提交過一筆相同的交易。請先查看該交易的狀態，再決定是否重新傳送。",
+    "description": "Notice for a matching EVM transaction recently submitted from the same site"
   },
   "evm_warning_possible_duplicated_transaction_sent_at": {
     "message": "傳送於 $1",
@@ -6417,6 +6421,14 @@
   "evm_custom_chains_add": {
     "message": "新增自訂鏈",
     "description": "Button to add a custom EVM chain"
+  },
+  "evm_custom_chains_view_qr": {
+    "message": "View QR code",
+    "description": "Show a QR code for a saved custom EVM chain"
+  },
+  "evm_custom_chains_qr_invalid": {
+    "message": "This QR code is not a Keychain custom chain.",
+    "description": "Shown when a custom-chain QR cannot be displayed"
   },
   "evm_custom_chains_modal_title": {
     "message": "新增自訂鏈",
@@ -6593,6 +6605,45 @@
   "evm_provider_compatibility_prefer_title": {
     "message": "喜歡 Keychain 而不是舊版 dApps",
     "description": "Evm provider compatibility legacy preference title"
+  },
+  "evm_legacy_wallet_ask": {
+    "message": "詢問要使用哪個錢包"
+  },
+  "evm_legacy_wallet_browser_default": {
+    "message": "使用瀏覽器預設錢包"
+  },
+  "evm_legacy_wallet_picker_title": {
+    "message": "為此網站選擇錢包"
+  },
+  "evm_legacy_wallet_picker_wallets": {
+    "message": "可用錢包"
+  },
+  "evm_legacy_wallet_remember": {
+    "message": "記住此網站的選擇"
+  },
+  "evm_legacy_wallet_always_prefer": {
+    "message": "在舊版 dApp 中一律優先使用 Keychain"
+  },
+  "evm_legacy_wallet_always_prefer_hint": {
+    "message": "你可以在設定 → EVM → 提供者相容性中變更此選項。"
+  },
+  "evm_legacy_wallet_saved_sites": {
+    "message": "已儲存的網站選擇"
+  },
+  "evm_legacy_wallet_use_keychain_here": {
+    "message": "在此網站使用 Keychain 進行舊版登入"
+  },
+  "evm_legacy_wallet_clear_site": {
+    "message": "清除錢包偏好"
+  },
+  "evm_legacy_wallet_site_hint": {
+    "message": "重新載入以套用你的選擇。如果其他擴充功能控制舊版提供者，網站可能會繼續使用該錢包。"
+  },
+  "evm_legacy_wallet_save_failed": {
+    "message": "無法儲存你的錢包偏好。"
+  },
+  "evm_legacy_wallet_use_global_setting": {
+    "message": "使用全域設定"
   },
   "evm_provider_compatibility_prefer_hint": {
     "message": "在未列出所有可用錢包的網站上，優先使用 Keychain 而不是其他錢包。",
@@ -6937,6 +6988,22 @@
   "evm_add_wallet_address_button": {
     "message": "新增錢包地址",
     "description": "Add wallet address button"
+  },
+  "evm_export_accounts_QR_button": {
+    "message": "Export EVM accounts QR",
+    "description": "Open EVM account QR export for mobile transfer"
+  },
+  "evm_exported_accounts_QR": {
+    "message": "Export EVM Accounts by QR Code",
+    "description": "EVM account QR export page title"
+  },
+  "evm_exported_accounts_QR_empty": {
+    "message": "No software EVM accounts are available to export. Ledger accounts cannot be transferred by QR.",
+    "description": "Empty state for EVM QR export"
+  },
+  "evm_exported_accounts_QR_page": {
+    "message": "Page $1 / $2",
+    "description": "EVM QR export page indicator"
   },
   "evm_delete_seed_button": {
     "message": "刪除",
@@ -8538,5 +8605,77 @@
   },
   "evm_batch_close": {
     "message": "關閉"
+  },
+  "dialog_sign_buffer_transaction_warning": {
+    "message": "This request is signing a Hive transaction, not a login message. Approving it can authorize transfers or other operations and may be dangerous.",
+    "description": "Warning shown when a signBuffer request contains a Hive transaction payload"
+  },
+  "multisig_requested_key_type": {
+    "message": "Key type",
+    "description": "Multisig signing key role shown on the confirmation dialog"
+  },
+  "evm_warning_unknown_token_precision": {
+    "message": "Token precision could not be verified. The amount is shown in the token's smallest unit.",
+    "description": "Warning when an ERC20 amount cannot be scaled because decimals are unknown"
+  },
+  "evm_operation_swap": {
+    "message": "Swap",
+    "description": "Evm confirmation title for a decoded swap"
+  },
+  "evm_operation_bundled_call": {
+    "message": "Bundled call",
+    "description": "Evm confirmation title for a multicall whose inner calls are not decoded"
+  },
+  "evm_swap_you_pay": {
+    "message": "You pay",
+    "description": "Decoded swap amount the account sends"
+  },
+  "evm_swap_minimum_received": {
+    "message": "Minimum received",
+    "description": "Decoded swap minimum amount out"
+  },
+  "evm_swap_maximum_spent": {
+    "message": "Maximum spent",
+    "description": "Decoded exact-output swap maximum amount in"
+  },
+  "evm_swap_you_receive": {
+    "message": "You receive",
+    "description": "Decoded exact-output swap amount out"
+  },
+  "evm_swap_recipient": {
+    "message": "Recipient",
+    "description": "Decoded swap recipient"
+  },
+  "evm_chain_not_specified": {
+    "message": "Not specified",
+    "description": "Typed data permit is missing a chain id"
+  },
+  "evm_warning_typed_data_chain_mismatch": {
+    "message": "This signature is for chain $1, while this site is connected to $2.",
+    "description": "Typed data chain id does not match the connected chain"
+  },
+  "evm_warning_permit_missing_chain": {
+    "message": "This permission signature does not name a chain. It may be valid on every network.",
+    "description": "Permit typed data is missing domain.chainId"
+  },
+  "evm_warning_siwe_domain_mismatch": {
+    "message": "This sign-in names $1, while this site is $2.",
+    "description": "SIWE domain does not match the requesting site"
+  },
+  "evm_warning_siwe_uri_mismatch": {
+    "message": "This sign-in URI is $1, while this site is $2.",
+    "description": "SIWE URI origin does not match the requesting site"
+  },
+  "evm_warning_siwe_chain_mismatch": {
+    "message": "This sign-in is for chain $1, while this site is connected to chain $2.",
+    "description": "SIWE chain id does not match the connected chain"
+  },
+  "evm_sign_in_with_ethereum": {
+    "message": "Sign-in with Ethereum",
+    "description": "Field title for Sign-In with Ethereum binding warnings"
+  },
+  "evm_gas_fee_warning_transaction_will_revert_with_reason": {
+    "message": "This transaction will revert: $1",
+    "description": "Gas fee warning shown when transaction simulation reverts with a contract reason"
   }
 }

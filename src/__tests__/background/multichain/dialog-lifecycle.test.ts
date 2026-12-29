@@ -9,6 +9,7 @@ import Logger from 'src/utils/logger.utils';
 var mockWaitUntilDialogIsReady = jest.fn();
 var mockGetValueFromLocalStorage = jest.fn();
 var mockSaveValueInLocalStorage = jest.fn();
+const dialogUrl = 'chrome-extension://keychain/dialog.html';
 
 jest.mock('@background/utils/window.utils', () => {
   mockWaitUntilDialogIsReady = jest.fn(async () => true);
@@ -51,9 +52,19 @@ describe('multichain dialog lifecycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockWaitUntilDialogIsReady.mockResolvedValue(true);
-    jest.spyOn(chrome.windows, 'get').mockImplementation((id, callback) => {
-      callback({ id });
-    });
+    jest.spyOn(chrome.runtime, 'getURL').mockImplementation(
+      (path) => `chrome-extension://keychain/${path}`,
+    );
+    jest.spyOn(chrome.windows, 'get').mockImplementation(
+      (id, _options, callback) => {
+        callback({ id, type: 'popup', tabs: [{ url: dialogUrl } as chrome.tabs.Tab] });
+      },
+    );
+    jest.spyOn(chrome.windows, 'create').mockImplementation(
+      (_options, callback) => {
+        callback?.({ id: 456 });
+      },
+    );
     jest.spyOn(chrome.windows, 'remove').mockImplementation((_id, callback) => {
       callback?.();
     });
@@ -83,9 +94,11 @@ describe('multichain dialog lifecycle', () => {
     expect(mockGetValueFromLocalStorage).toHaveBeenCalledWith(
       LocalStorageKeyEnum.DIALOG_WINDOW_ID,
     );
-    expect(mockSaveValueInLocalStorage).toHaveBeenCalledWith(
-      LocalStorageKeyEnum.DIALOG_WINDOW_ID,
-      123,
+    expect(chrome.windows.get).toHaveBeenCalledWith(
+      123, { populate: true }, expect.any(Function),
+    );
+    expect(chrome.windows.update).toHaveBeenCalledWith(
+      123, expect.objectContaining({ focused: true }), expect.any(Function),
     );
     expect(mockWaitUntilDialogIsReady).toHaveBeenCalledWith(
       25,
@@ -108,7 +121,9 @@ describe('multichain dialog lifecycle', () => {
       focus: false,
     });
 
-    expect(chrome.windows.get).toHaveBeenCalledWith(123, expect.any(Function));
+    expect(chrome.windows.get).toHaveBeenCalledWith(
+      123, { populate: true }, expect.any(Function),
+    );
     expect(chrome.windows.update).not.toHaveBeenCalled();
     expect(mockWaitUntilDialogIsReady).toHaveBeenCalledWith(
       25,
@@ -125,7 +140,7 @@ describe('multichain dialog lifecycle', () => {
       '@background/multichain/dialog-lifecycle'
     );
     mockGetValueFromLocalStorage.mockResolvedValue(123);
-    jest.mocked(chrome.windows.get).mockImplementationOnce((_id, callback) => {
+    jest.mocked(chrome.windows.get).mockImplementationOnce((_id, _options, callback) => {
       callback({});
     });
 
@@ -140,6 +155,66 @@ describe('multichain dialog lifecycle', () => {
     );
     expect(chrome.windows.create).not.toHaveBeenCalled();
     expect(mockWaitUntilDialogIsReady).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing', {}],
+    ['a different popup', {
+      id: 123,
+      type: 'popup',
+      tabs: [{ url: 'https://example.com/' } as chrome.tabs.Tab],
+    }],
+    ['the legacy wallet picker', {
+      id: 123,
+      type: 'popup',
+      tabs: [{ url: `${dialogUrl}?legacyWalletPicker=abc` } as chrome.tabs.Tab],
+    }],
+  ] as [string, chrome.windows.Window][])('opens a new dialog for a fresh request when the saved window is %s', async (_description, savedWindow) => {
+    const { createOrUpdateDialog } = await import(
+      '@background/multichain/dialog-lifecycle'
+    );
+    mockGetValueFromLocalStorage.mockResolvedValue(123);
+    jest.mocked(chrome.windows.get).mockImplementationOnce((_id, _options, callback) => {
+      callback(savedWindow);
+    });
+    const dispatch = jest.fn();
+    mockWaitUntilDialogIsReady.mockImplementationOnce(async (_ms, _command, ready) => {
+      ready();
+      return true;
+    });
+
+    await createOrUpdateDialog(dispatch);
+
+    expect(LocalStorageUtils.removeFromLocalStorage).toHaveBeenCalledWith(
+      LocalStorageKeyEnum.DIALOG_WINDOW_ID,
+    );
+    expect(mockSaveValueInLocalStorage).toHaveBeenCalledWith(
+      LocalStorageKeyEnum.DIALOG_WINDOW_ID, 456,
+    );
+    expect(chrome.windows.create).toHaveBeenCalledWith(
+      expect.objectContaining({ url: dialogUrl }),
+      expect.any(Function),
+    );
+    expect(chrome.windows.update).not.toHaveBeenCalledWith(123, expect.anything(), expect.anything());
+    expect(chrome.windows.remove).not.toHaveBeenCalled();
+    expect(onRemoveHive).not.toHaveBeenCalled();
+    expect(onRemoveEvm).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears a stale saved id without closing the unrelated window during cleanup', async () => {
+    const { removeWindow } = await import('@background/multichain/dialog-lifecycle');
+    mockGetValueFromLocalStorage.mockResolvedValue(123);
+    jest.mocked(chrome.windows.get).mockImplementationOnce((id, _options, callback) => {
+      callback({ id, type: 'normal' });
+    });
+
+    await removeWindow(123);
+
+    expect(LocalStorageUtils.removeFromLocalStorage).toHaveBeenCalledWith(
+      LocalStorageKeyEnum.DIALOG_WINDOW_ID,
+    );
+    expect(chrome.windows.remove).not.toHaveBeenCalled();
   });
 
   it('cancels approvals and closes a confirmation window that fails to initialize', async () => {

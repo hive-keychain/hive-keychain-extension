@@ -416,6 +416,93 @@ describe('evm-request-validation tests:\n', () => {
     });
   });
 
+  describe.each([
+    EvmRequestMethod.ETH_SIGN_DATA_3,
+    EvmRequestMethod.ETH_SIGN_DATA_4,
+  ])('%s', (method) => {
+    const permit = {
+      types: { Permit: [{ name: 'allowed', type: 'bool' }] },
+      primaryType: 'Permit',
+      domain: {},
+    };
+    const request = (data: unknown) => ({
+      request_id: 1,
+      method,
+      params: [validEvmAddress, data],
+    });
+
+    it.each([true, false])('accepts boolean %s unchanged', (allowed) => {
+      const data = { ...permit, message: { allowed } };
+      for (const input of [data, JSON.stringify(data)]) {
+        expect(validateEvmRequest(request(input))).toEqual(request(input));
+      }
+    });
+
+    it.each(['false', 'true', '', 0, 1, null, undefined, {}, [false]])(
+      'rejects a non-boolean allowed value of %j before confirmation',
+      (allowed) => {
+        const data = { ...permit, message: { allowed } };
+        for (const input of [data, JSON.stringify(data)]) {
+          expect(
+            getThrownError(() => validateEvmRequest(request(input))),
+          ).toMatchObject({ code: -32602 });
+        }
+      },
+    );
+
+    it('rejects malformed typed data with an invalid params error', () => {
+      for (const input of ['{', null, {}, { ...permit, types: {} }]) {
+        expect(
+          getThrownError(() => validateEvmRequest(request(input))),
+        ).toMatchObject({ code: -32602 });
+      }
+    });
+
+    it('validates booleans declared in the domain', () => {
+      const data = {
+        ...permit,
+        types: {
+          ...permit.types,
+          EIP712Domain: [{ name: 'flag', type: 'bool' }],
+        },
+        domain: { flag: 'false' },
+        message: { allowed: true },
+      };
+      expect(
+        getThrownError(() => validateEvmRequest(request(data))),
+      ).toMatchObject({ code: -32602 });
+    });
+  });
+
+  it('checks each boolean in nested structs and multidimensional arrays', () => {
+    const batch = (flag: unknown) => ({
+      types: {
+        Batch: [{ name: 'items', type: 'Item[]' }],
+        Item: [
+          { name: 'flags', type: 'bool[2][]' },
+          { name: 'label', type: 'string' },
+        ],
+      },
+      primaryType: 'Batch',
+      domain: {},
+      message: {
+        items: [
+          { flags: [[true, false]], label: 'false' },
+          { flags: [[false, true], [true, flag]], label: 'true' },
+        ],
+      },
+    });
+    const validate = (flag: unknown) =>
+      validateRequest(EvmRequestMethod.ETH_SIGN_DATA_4, [
+        validEvmAddress,
+        batch(flag),
+      ]);
+    expect(validate(false)).toBe(true);
+    expect(getThrownError(() => validate('false'))).toMatchObject({
+      code: -32602,
+    });
+  });
+
   it('accepts eth_decrypt with valid encrypted message params', () => {
     expect(
       validateEvmRequest({
@@ -511,6 +598,69 @@ describe('evm-request-validation tests:\n', () => {
       request_id: 1,
       method: EvmRequestMethod.GET_ENCRYPTION_KEY,
       params: [usdcContractAddressMixedCase],
+    });
+  });
+
+  it('accepts personal_sign with valid even-length hex data', () => {
+    expect(
+      validateEvmRequest({
+        request_id: 1,
+        method: EvmRequestMethod.PERSONAL_SIGN,
+        params: [encodeText('Hello'), validEvmAddress],
+      }),
+    ).toEqual({
+      request_id: 1,
+      method: EvmRequestMethod.PERSONAL_SIGN,
+      params: [encodeText('Hello'), validEvmAddress],
+    });
+  });
+
+  it('accepts personal_sign with empty hex data', () => {
+    expect(
+      validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+        '0x',
+        validEvmAddress,
+      ]),
+    ).toBe(true);
+  });
+
+  it('accepts personal_sign with a plain-text message', () => {
+    expect(
+      validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+        'Hello',
+        validEvmAddress,
+      ]),
+    ).toBe(true);
+  });
+
+  it('rejects personal_sign when a 0x message is not valid hex', () => {
+    expect(
+      getThrownError(() =>
+        validateEvmRequest({
+          request_id: 1,
+          method: EvmRequestMethod.PERSONAL_SIGN,
+          params: ['0x48656c6c6f please approve', validEvmAddress],
+        }),
+      ),
+    ).toMatchObject({
+      code: -32602,
+      message:
+        'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
+    });
+  });
+
+  it('rejects personal_sign when a 0x message has odd-length hex', () => {
+    expect(
+      getThrownError(() =>
+        validateRequest(EvmRequestMethod.PERSONAL_SIGN, [
+          '0x0',
+          validEvmAddress,
+        ]),
+      ),
+    ).toMatchObject({
+      code: -32602,
+      message:
+        'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
     });
   });
 

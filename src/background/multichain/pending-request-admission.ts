@@ -4,6 +4,7 @@ import {
   hasPendingRequestDocumentIdentity,
   isPendingRequestSourceMatch,
 } from '@background/multichain/pending-request.interface';
+import { PendingRequestStorageUtils } from '@background/multichain/pending-request-storage.utils';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
@@ -63,8 +64,10 @@ const getStoredPendingRequests = async (): Promise<StoredPendingRequest[]> => {
       LocalStorageKeyEnum.__EVM_REQUEST_HANDLER,
     ),
   ]);
-  const hiveRequests = hiveHandler?.requestsData ?? [];
-  const evmRequests = evmHandler?.requestsData ?? [];
+  const hiveRequests =
+    PendingRequestStorageUtils.getStoredRequestEntries(hiveHandler) ?? [];
+  const evmRequests =
+    PendingRequestStorageUtils.getStoredRequestEntries(evmHandler) ?? [];
 
   return [
     ...hiveRequests.map((requestData: any) => ({

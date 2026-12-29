@@ -8,8 +8,9 @@ import RpcUtils from 'src/popup/hive/utils/rpc.utils';
 import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
 import Logger from 'src/utils/logger.utils';
+import { EvmSettingsUtils } from '@popup/evm/utils/evm-settings.utils';
 
-export const CURRENT_LOCAL_STORAGE_VERSION = 7;
+export const CURRENT_LOCAL_STORAGE_VERSION = 8;
 
 const parseLegacySetting = (value: unknown) => {
   if (typeof value !== 'string') {
@@ -226,6 +227,10 @@ const checkAndUpdateLocalStorage = async (legacyPass = false) => {
         await saveNewLocalStorageVersion(7);
       }
       case 7: {
+        await EvmSettingsUtils.migrateLegacyWalletSettings();
+        await saveNewLocalStorageVersion(8);
+      }
+      case 8: {
         const mk = await MkModule.getMk();
         if (!mk) {
           return;

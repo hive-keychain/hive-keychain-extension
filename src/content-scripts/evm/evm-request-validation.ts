@@ -9,8 +9,11 @@ import { createRequestParamValidation } from 'hive-keychain-commons/lib/evm/requ
 import { EvmAddressUtils } from 'src/utils/evm/evm-address.utils';
 import { EvmCallBatchValidationUtils } from 'src/utils/evm/evm-call-batch-validation.utils';
 import { EvmEncryptedMessageUtils } from 'src/utils/evm/evm-encrypted-message.utils';
+import { EvmTypedDataUtils } from 'src/utils/evm/evm-typed-data.utils';
 import { RequestPayloadUtils } from 'src/utils/request-payload.utils';
 import { ImageUrlUtils } from 'src/utils/image-url.utils';
+
+const EVM_HEX_DATA_REGEX = /^0x([0-9a-fA-F]{2})*$/;
 
 const {
   getProviderRpcError,
@@ -99,6 +102,19 @@ export const validateRequest = (
   params: any,
 ): boolean => {
   switch (method) {
+    case EvmRequestMethod.ETH_SIGN_DATA_3:
+    case EvmRequestMethod.ETH_SIGN_DATA_4: {
+      const requestParams = assertParamsArray(params);
+      try {
+        EvmTypedDataUtils.parseEip712Message(requestParams[1]);
+      } catch {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid EIP-712 typed data. Bool fields must be JSON booleans.',
+        );
+      }
+      break;
+    }
     case EvmRequestMethod.WALLET_SEND_CALLS:
       EvmCallBatchValidationUtils.validateSendCalls(assertParamsArray(params));
       break;
@@ -126,6 +142,25 @@ export const validateRequest = (
     case EvmRequestMethod.WALLET_ADD_ETH_CHAIN:
       validateAddEthereumChain(assertParamsArray(params ?? []));
       break;
+    case EvmRequestMethod.PERSONAL_SIGN: {
+      const requestParams = assertParamsArray(params);
+      const message = requestParams[0];
+
+      if (typeof message !== 'string') {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid parameter. Missing personal_sign message.',
+        );
+      }
+
+      if (message.startsWith('0x') && !EVM_HEX_DATA_REGEX.test(message)) {
+        throw getProviderRpcError(
+          'invalidMethodParams',
+          'Invalid parameter. personal_sign message must be valid hexadecimal when it starts with 0x.',
+        );
+      }
+      break;
+    }
     case EvmRequestMethod.GET_ENCRYPTION_KEY: {
       const requestParams = assertParamsArray(params);
 

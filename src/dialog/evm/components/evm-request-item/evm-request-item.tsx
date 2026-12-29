@@ -78,7 +78,9 @@ export const EvmRequestItem = ({
         const useCollapsibleString =
           field.type !== EvmInputDisplayType.WARNING_ONLY &&
           typeof raw === 'string' &&
-          raw.length >= COLLAPSIBLE_STRING_VALUE_MIN_LENGTH;
+          raw.length >= COLLAPSIBLE_STRING_VALUE_MIN_LENGTH &&
+          // Keep full-precision amounts visible even when longer than a hash.
+          !/^\d{1,3}(,\d{3})+$/.test(raw);
 
         if (field.type === EvmInputDisplayType.TUPLE) {
           return (

@@ -1,8 +1,11 @@
+import { AutoLockType } from '@interfaces/autolock.interface';
 import { BackgroundCommand } from '@reference-data/background-message-key.enum';
 import { LocalStorageKeyEnum } from '@reference-data/local-storage-key.enum';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { Provider } from 'react-redux';
+import { EvmAccountSource } from '@popup/evm/interfaces/wallet.interface';
+import { keys } from 'src/__tests__/utils-for-testing/data/keys';
 import { localAccounts } from 'src/__tests__/utils-for-testing/data/local-accounts';
 import mk from 'src/__tests__/utils-for-testing/data/mk';
 import {
@@ -16,6 +19,7 @@ import { customRender } from 'src/__tests__/utils-for-testing/setups/render';
 import EncryptUtils from 'src/popup/hive/utils/encrypt.utils';
 import { ChainRouterComponent } from 'src/popup/multichain/chain-router.component';
 import { SignUpScreen } from 'src/popup/multichain/sign-up.context';
+import EncryptedLocalStorageUtils from 'src/utils/encrypted-local-storage.utils';
 import { I18nUtils } from 'src/utils/i18n.utils';
 import LegalDocumentsUtils from 'src/utils/legal-documents.utils';
 import LocalStorageUtils from 'src/utils/localStorage.utils';
@@ -261,5 +265,255 @@ describe('ChainRouter startup', () => {
     expect(chrome.runtime.onMessage.removeListener).toHaveBeenCalledWith(
       walletLockStateListener,
     );
+  });
+
+  const getMessageListeners = () =>
+    (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls.map(
+      (call) => call[0] as (message: { command: string }) => void,
+    );
+
+  const renderUnlockedRouter = () =>
+    customRender(<ChainRouterComponent screen={undefined as any} />, {
+      initialState: {
+        ...initialEmptyStateStore,
+        mk: 'mk',
+        hasFinishedSignup: true,
+      },
+    });
+
+  it('drops decrypted accounts from the store when autolock locks the window', async () => {
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key) => {
+        if (key === LocalStorageKeyEnum.HAS_FINISHED_SIGNUP) return true;
+        if (key === LocalStorageKeyEnum.KEYLESS_KEYCHAIN_ENABLED) return false;
+        if (key === LocalStorageKeyEnum.AUTOLOCK) {
+          return { type: AutoLockType.DEVICE_LOCK, mn: 1 };
+        }
+        return undefined;
+      });
+    jest.spyOn(VaultUtils, 'saveValueInVault').mockResolvedValue(true);
+    jest
+      .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettingsAfterUnlock')
+      .mockResolvedValue(undefined);
+    const evmAccount = {
+      id: 0,
+      path: "m/44'/60'/0'/0/0",
+      seedId: 1,
+      source: EvmAccountSource.SEED,
+      wallet: {
+        address: '0x1234567890123456789012345678901234567890',
+        privateKey: '0xabc',
+      },
+    };
+    const { queryByTestId, store } = customRender(
+      <ChainRouterComponent screen={undefined as any} />,
+      {
+        initialState: {
+          ...initialEmptyStateStore,
+          mk: 'mk',
+          hasFinishedSignup: true,
+          hive: {
+            ...initialEmptyStateStore.hive,
+            accounts: [localAccounts.user1],
+            activeAccount: {
+              ...initialEmptyStateStore.hive.activeAccount,
+              name: localAccounts.user1.name,
+              keys: keys.keysUser1,
+            },
+          },
+          evm: {
+            ...initialEmptyStateStore.evm,
+            accounts: [evmAccount as any],
+            activeAccount: {
+              ...initialEmptyStateStore.evm.activeAccount,
+              address: evmAccount.wallet.address,
+              wallet: evmAccount.wallet as any,
+            },
+          },
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+      expect(getMessageListeners().length).toBeGreaterThanOrEqual(2);
+    });
+
+    await act(async () => {
+      getMessageListeners()[1]({ command: BackgroundCommand.LOCK_APP });
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('');
+      expect(queryByTestId('sign-in-page')).not.toBeNull();
+    });
+    expect(store.getState().hasFinishedSignup).toBe(true);
+    expect(store.getState().hive.accounts).toEqual([]);
+    expect(store.getState().hive.activeAccount.keys).toEqual({});
+    expect(store.getState().evm.accounts).toEqual([]);
+    expect(store.getState().evm.activeAccount.wallet).toEqual({});
+  });
+
+  it('locks again after the same window is unlocked', async () => {
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key) => {
+        if (key === LocalStorageKeyEnum.HAS_FINISHED_SIGNUP) return true;
+        if (key === LocalStorageKeyEnum.KEYLESS_KEYCHAIN_ENABLED) return false;
+        if (key === LocalStorageKeyEnum.AUTOLOCK) {
+          return { type: AutoLockType.DEVICE_LOCK, mn: 1 };
+        }
+        return undefined;
+      });
+    jest.spyOn(VaultUtils, 'saveValueInVault').mockResolvedValue(true);
+    jest
+      .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettingsAfterUnlock')
+      .mockResolvedValue(undefined);
+    const getMkSpy = jest.spyOn(VaultUtils, 'getValueFromVault');
+    const { queryByTestId, store, unmount } = renderUnlockedRouter();
+
+    await waitFor(() => {
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+      expect(getMessageListeners().length).toBeGreaterThanOrEqual(2);
+    });
+
+    const walletListener = getMessageListeners()[0];
+    const autolockListener = getMessageListeners()[1];
+
+    await act(async () => {
+      autolockListener({ command: BackgroundCommand.LOCK_APP });
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('');
+      expect(queryByTestId('sign-in-page')).not.toBeNull();
+    });
+    expect(chrome.runtime.onMessage.removeListener).not.toHaveBeenCalledWith(
+      autolockListener,
+    );
+
+    getMkSpy.mockResolvedValue('mk-again');
+    await act(async () => {
+      walletListener({
+        command: BackgroundCommand.EVM_WALLET_LOCK_STATE_CHANGED,
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('mk-again');
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+    });
+    expect(chrome.runtime.onMessage.removeListener).not.toHaveBeenCalledWith(
+      autolockListener,
+    );
+
+    await act(async () => {
+      autolockListener({ command: BackgroundCommand.LOCK_APP });
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('');
+      expect(queryByTestId('sign-in-page')).not.toBeNull();
+    });
+
+    unmount();
+    expect(chrome.runtime.onMessage.removeListener).toHaveBeenCalledWith(
+      autolockListener,
+    );
+  });
+
+  it('starts listening when autolock is enabled on an open window', async () => {
+    const storageListeners: Array<
+      (
+        changes: Record<string, chrome.storage.StorageChange>,
+        areaName: string,
+      ) => void
+    > = [];
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key) => {
+        if (key === LocalStorageKeyEnum.HAS_FINISHED_SIGNUP) return true;
+        if (key === LocalStorageKeyEnum.KEYLESS_KEYCHAIN_ENABLED) return false;
+        return undefined;
+      });
+    jest
+      .spyOn(chrome.storage.onChanged, 'addListener')
+      .mockImplementation((listener) => {
+        storageListeners.push(
+          listener as (
+            changes: Record<string, chrome.storage.StorageChange>,
+            areaName: string,
+          ) => void,
+        );
+      });
+    jest.spyOn(VaultUtils, 'saveValueInVault').mockResolvedValue(true);
+    jest
+      .spyOn(EncryptedLocalStorageUtils, 'migrateIdentitySettingsAfterUnlock')
+      .mockResolvedValue(undefined);
+    const { store, queryByTestId } = renderUnlockedRouter();
+
+    await waitFor(() => {
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+      expect(LocalStorageUtils.getValueFromLocalStorage).toHaveBeenCalledWith(
+        LocalStorageKeyEnum.AUTOLOCK,
+      );
+    });
+
+    const listenersBefore = getMessageListeners().length;
+    storageListeners.forEach((listener) =>
+      listener(
+        {
+          [LocalStorageKeyEnum.AUTOLOCK]: {
+            newValue: { type: AutoLockType.IDLE_LOCK, mn: 5 },
+          },
+        },
+        'local',
+      ),
+    );
+
+    expect(getMessageListeners().length).toBe(listenersBefore + 1);
+    const autolockListener = getMessageListeners().at(-1)!;
+
+    await act(async () => {
+      autolockListener({ command: BackgroundCommand.LOCK_APP });
+    });
+
+    await waitFor(() => {
+      expect(store.getState().mk).toBe('');
+      expect(queryByTestId('sign-in-page')).not.toBeNull();
+    });
+  });
+
+  it('ignores a lock message when autolock is not using idle or device lock', async () => {
+    jest
+      .spyOn(LocalStorageUtils, 'getValueFromLocalStorage')
+      .mockImplementation(async (key) => {
+        if (key === LocalStorageKeyEnum.HAS_FINISHED_SIGNUP) return true;
+        if (key === LocalStorageKeyEnum.KEYLESS_KEYCHAIN_ENABLED) return false;
+        if (key === LocalStorageKeyEnum.AUTOLOCK) {
+          return { type: AutoLockType.DEFAULT, mn: 10 };
+        }
+        return undefined;
+      });
+    const { queryByTestId, store } = renderUnlockedRouter();
+
+    await waitFor(() => {
+      expect(queryByTestId('unlocked-app')).not.toBeNull();
+      expect(LocalStorageUtils.getValueFromLocalStorage).toHaveBeenCalledWith(
+        LocalStorageKeyEnum.AUTOLOCK,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      getMessageListeners().forEach((listener) =>
+        listener({ command: BackgroundCommand.LOCK_APP }),
+      );
+    });
+
+    expect(store.getState().mk).toBe('mk');
+    expect(queryByTestId('unlocked-app')).not.toBeNull();
   });
 });

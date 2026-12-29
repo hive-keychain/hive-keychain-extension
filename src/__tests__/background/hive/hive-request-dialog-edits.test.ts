@@ -40,7 +40,7 @@ describe('accepted Hive dialog edits', () => {
     to: 'bob',
   };
 
-  it('keeps the stored request when the dialog changes memo, amount, or recipient', async () => {
+  it('keeps the stored memo, amount, and recipient when the dialog changes them', async () => {
     const handler = await buildHandler(storedTransfer);
 
     const resolved = resolveAcceptedHiveRequest(handler, {
@@ -55,7 +55,30 @@ describe('accepted Hive dialog edits', () => {
     });
 
     expect(resolved?.domain).toBe('dapp.example');
-    expect(resolved?.request).toEqual(storedTransfer);
+    expect(resolved?.request).toEqual({
+      ...storedTransfer,
+      username: 'carol',
+    });
+  });
+
+  it('signs a transfer from the account selected in the dialog', async () => {
+    const handler = await buildHandler(storedTransfer);
+
+    const resolved = resolveAcceptedHiveRequest(handler, {
+      tab: 7,
+      data: { ...storedTransfer, username: 'carol' } as any,
+    });
+    const unknownAccount = resolveAcceptedHiveRequest(handler, {
+      tab: 7,
+      data: { ...storedTransfer, username: 'mallory' } as any,
+    });
+
+    expect(resolved?.request.username).toBe('carol');
+    expect(resolved?.request).toEqual({
+      ...storedTransfer,
+      username: 'carol',
+    });
+    expect(unknownAccount?.request).toEqual(storedTransfer);
   });
 
   it('keeps an anonymous username only when it belongs to the pending accounts', async () => {

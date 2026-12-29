@@ -6,6 +6,7 @@ import {
 import { removeWindow } from '@background/multichain/dialog-lifecycle';
 import { PendingRequestAdmission } from '@background/multichain/pending-request-admission';
 import { PendingRequestLifecycle } from '@background/multichain/pending-request-lifecycle';
+import { PendingRequestStorageUtils } from '@background/multichain/pending-request-storage.utils';
 import {
   getPendingRequestSource,
   hasPendingRequestDocumentIdentity,
@@ -458,7 +459,10 @@ export class HiveRequestsHandler {
         LocalStorageKeyEnum.__REQUEST_HANDLER,
       );
       const removed: HiveRequestData[] = [];
-      const storedRequests: HiveRequestData[] = params?.requestsData ?? [];
+      const storedRequests =
+        PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(
+          params,
+        ) ?? [];
       const requestsData = storedRequests.filter((request) => {
         if (!matches(request)) return true;
         removed.push(request);
@@ -478,7 +482,10 @@ export class HiveRequestsHandler {
     const params = await LocalStorageUtils.getValueFromLocalStorage(
       LocalStorageKeyEnum.__REQUEST_HANDLER,
     );
-    return params?.requestsData ?? [];
+    return (
+      PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(params) ??
+      []
+    );
   }
 
   async transitionApproval(
@@ -516,10 +523,11 @@ export class HiveRequestsHandler {
 
     const handler = new HiveRequestsHandler();
     handler.windowId = windowId;
-    if (params) {
-      const requestsData = params.requestsData.filter(
-        (requestData: HiveRequestData) =>
-          hasPendingRequestDocumentIdentity(requestData.source),
+    const storedRequests =
+      PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(params);
+    if (storedRequests) {
+      const requestsData = storedRequests.filter(
+        (requestData) => hasPendingRequestDocumentIdentity(requestData.source),
       );
       for (const rd of requestsData) {
         if (rd.request?.type === KeychainRequestTypes.addAccount) {
@@ -537,8 +545,8 @@ export class HiveRequestsHandler {
       await handler.initFromLocalStorage(
         requestsData,
         accounts ?? [],
-        params.hiveEngineConfig,
-        params.defaultRpcConfig,
+        params.hiveEngineConfig ?? handler.hiveEngineConfig,
+        params.defaultRpcConfig ?? handler.defaultRpcConfig,
         windowId,
       );
       for (const requestData of requestsData) {
@@ -665,8 +673,10 @@ export class HiveRequestsHandler {
       const params = await LocalStorageUtils.getValueFromLocalStorage(
         LocalStorageKeyEnum.__REQUEST_HANDLER,
       );
-      const persistedRequestsData: HiveRequestData[] =
-        params?.requestsData ??
+      const persistedRequestsData =
+        PendingRequestStorageUtils.getStoredRequestEntries<HiveRequestData>(
+          params,
+        ) ??
         handler.requestsData.filter((request) => !request.source?.lifecycleId);
       const requestsData = persistedRequestsData.map((requestData) => {
         const currentRequestData = handler.requestsData.find((current) =>

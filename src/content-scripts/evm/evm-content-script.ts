@@ -16,12 +16,14 @@ import {
 } from 'src/content-scripts/hive/web-interface/response.logic';
 import { DocumentIdentityUtils } from 'src/content-scripts/document-identity.utils';
 import { createDocumentLifecycle } from 'src/content-scripts/document-lifecycle.utils';
+import { initializeLegacyWalletBridge } from 'src/content-scripts/evm/legacy-wallet-bridge';
 
 // Protected builds can share a webpack runtime with the Hive bridge.
 const documentContext = DocumentIdentityUtils.createContext();
 const lifecycle = createDocumentLifecycle(
   documentContext.getDocumentIdentity(),
 );
+initializeLegacyWalletBridge(lifecycle);
 
 let subscriptionPort: chrome.runtime.Port | undefined;
 let subscriptionHeld = false;

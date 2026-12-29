@@ -787,7 +787,7 @@ const isPotentialSpoofing = async (
     : await EvmWalletUtils.getAllLocalAddresses();
 
   for (const localAddress of localAddresses) {
-    const addressStart = localAddress.substring(0, 4).toLowerCase();
+    const addressStart = localAddress.substring(0, 6).toLowerCase();
     const addressEnd = localAddress
       .substring(localAddress.length - 4)
       .toLowerCase();

@@ -11,6 +11,7 @@ import UsernameWithAvatar from 'src/common-ui/username-with-avatar/username-with
 import RequestItem from 'src/dialog/components/request-item/request-item';
 import Operation from 'src/dialog/hive/operation/operation';
 import { useAnonymousRequest } from 'src/dialog/hooks/anonymous-requests';
+import { useTransferCheck } from 'src/dialog/hooks/transfer-check';
 import CurrencyUtils from 'src/popup/hive/utils/currency.utils';
 import FormatUtils from 'src/utils/format.utils';
 
@@ -28,6 +29,7 @@ const RecurrentTransfer = (props: Props) => {
   const { data, accounts, rpc } = props;
   const { memo } = data;
   const anonymousProps = useAnonymousRequest(data, accounts);
+  const header = useTransferCheck(data, rpc);
   const currencyLabel = CurrencyUtils.getCurrencyLabel(
     data.currency,
     rpc.testnet,
@@ -76,6 +78,8 @@ const RecurrentTransfer = (props: Props) => {
   return (
     <Operation
       title={I18nUtils.getMessage('dialog_title_recurrent_transfer')}
+      header={header}
+      redHeader
       {...anonymousProps}
       {...props}>
       {renderUsername()}

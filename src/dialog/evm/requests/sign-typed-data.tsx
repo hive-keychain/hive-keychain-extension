@@ -52,6 +52,11 @@ interface SignTypedDataMessage {
   types: any;
 }
 
+// Match the signer's integer conversion, including prefixed strings and values
+// beyond Number.MAX_SAFE_INTEGER.
+const formatUint = (value: string | number | bigint) =>
+  BigInt(value).toLocaleString('en-US');
+
 export const SignTypedData = (props: Props) => {
   const { accounts, data, request, afterCancel } = props;
 
@@ -264,12 +269,8 @@ export const SignTypedData = (props: Props) => {
     level: number,
   ) => {
     for (const field of baseType) {
-      const isArray = field.type.includes('[]');
-
-      let type = field.type;
-      if (isArray) {
-        type = field.type.replace('[]', '');
-      }
+      const type = field.type.replace(/\[\d*\]$/, '');
+      const isArray = type !== field.type;
 
       if (Object.keys(message.types).includes(type)) {
         otherFields.push({
@@ -296,8 +297,8 @@ export const SignTypedData = (props: Props) => {
           name: field.name,
           value: isArray ? (
             <div className="list">
-              {data[field.name].map((item: any) => (
-                <span>{formatValue(item, type)}</span>
+              {data[field.name].map((item: unknown, index: number) => (
+                <span key={index}>{formatValue(item, type)}</span>
               ))}
             </div>
           ) : (
@@ -351,7 +352,7 @@ export const SignTypedData = (props: Props) => {
           ? I18nUtils.getMessage('evm_history_unlimited_approval_value', [
               amountLabel,
             ])
-          : FormatUtils.withCommas(entry.amountRaw!.toString(), 0),
+          : formatUint(entry.amountRaw!),
         warnings: warning ? [warning] : undefined,
       });
     }
@@ -370,7 +371,7 @@ export const SignTypedData = (props: Props) => {
     return fields;
   };
 
-  const formatValue = (value: any, inputDisplayType: EvmInputDisplayType) => {
+  const formatValue = (value: any, inputDisplayType: string) => {
     let formatedValue;
     switch (inputDisplayType) {
       case EvmInputDisplayType.ADDRESS:
@@ -400,10 +401,6 @@ export const SignTypedData = (props: Props) => {
         );
         break;
       }
-      case EvmInputDisplayType.UINT256: {
-        formatedValue = FormatUtils.withCommas(value, 0);
-        break;
-      }
       case EvmInputDisplayType.NUMBER: {
         formatedValue = FormatUtils.withCommas(value);
         break;
@@ -414,12 +411,17 @@ export const SignTypedData = (props: Props) => {
         break;
       }
       default: {
-        const displayType = String(inputDisplayType);
-        if (displayType.startsWith('uint')) {
-          formatedValue = FormatUtils.withCommas(String(value), 0);
-          break;
+        if (/^uint\d*$/.test(inputDisplayType)) {
+          return formatUint(value);
         }
-        if (displayType === 'bool' || displayType === 'boolean') {
+        if (
+          inputDisplayType === 'bytes32' &&
+          typeof value === 'string' &&
+          /^0x[0-9a-f]{64}$/i.test(value)
+        ) {
+          return value;
+        }
+        if (inputDisplayType === 'bool' || inputDisplayType === 'boolean') {
           formatedValue = String(value);
           break;
         }

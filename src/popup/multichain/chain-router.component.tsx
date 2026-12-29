@@ -7,6 +7,7 @@ import { setHasFinishedSignup } from '@popup/multichain/actions/has-finished-sig
 import { navigateToPaidHiveAccountCreation } from '@popup/multichain/actions/hive-promotion.actions';
 import { resetMessage } from '@popup/multichain/actions/message.actions';
 import { setMk } from '@popup/multichain/actions/mk.actions';
+import { clearDecryptedWalletState } from '@popup/multichain/actions/reset-keychain.actions';
 import { closeModal, openModal } from '@popup/multichain/actions/modal.actions';
 import { ModalProperties } from '@popup/multichain/interfaces/modal.interface';
 import { EvmOnlyHivePromotionPopupComponent } from '@popup/multichain/pages/evm-only-hive-promotion-popup/evm-only-hive-promotion-popup.component';
@@ -36,10 +37,15 @@ type Props = { screen: SignUpScreen };
 const EVM_ONLY_HIVE_PROMOTION_SNOOZE_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const isBackgroundAutolock = (autolock?: Autolock) =>
+  !!autolock &&
+  [AutoLockType.DEVICE_LOCK, AutoLockType.IDLE_LOCK].includes(autolock.type);
+
 const ChainRouter = ({
   message,
   mk,
   setMk,
+  clearDecryptedWalletState,
   setIsLedgerSupported,
   setEvmStatus,
   hasFinishedSignup,
@@ -68,7 +74,6 @@ const ChainRouter = ({
 
   useEffect(() => {
     PopupUtils.fixPopupOnMacOs();
-    initAutoLock();
     checkIfHasFinishedSignup();
     initMk();
     Promise.all([
@@ -123,6 +128,62 @@ const ChainRouter = ({
       chrome.runtime.onMessage.removeListener(onWalletLockStateChanged);
     };
   }, [setMk]);
+
+  useEffect(() => {
+    let removed = false;
+    let listenerAttached = false;
+
+    const onReceivedAutolockCmd = (message: BackgroundMessage) => {
+      if (message.command === BackgroundCommand.LOCK_APP) {
+        setMk('', false);
+        clearDecryptedWalletState();
+      }
+    };
+
+    const syncAutolockListener = (autolock?: Autolock) => {
+      const shouldListen = isBackgroundAutolock(autolock);
+      if (shouldListen && !listenerAttached) {
+        chrome.runtime.onMessage.addListener(onReceivedAutolockCmd);
+        listenerAttached = true;
+        return;
+      }
+      if (!shouldListen && listenerAttached) {
+        chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
+        listenerAttached = false;
+      }
+    };
+
+    const refreshAutolockListener = async () => {
+      const autolock: Autolock = await LocalStorageUtils.getValueFromLocalStorage(
+        LocalStorageKeyEnum.AUTOLOCK,
+      );
+      if (removed) {
+        return;
+      }
+      syncAutolockListener(autolock);
+    };
+
+    const onAutolockSettingChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[LocalStorageKeyEnum.AUTOLOCK]) {
+        return;
+      }
+      syncAutolockListener(changes[LocalStorageKeyEnum.AUTOLOCK].newValue);
+    };
+
+    void refreshAutolockListener();
+    chrome.storage?.onChanged?.addListener(onAutolockSettingChanged);
+
+    return () => {
+      removed = true;
+      chrome.storage?.onChanged?.removeListener(onAutolockSettingChanged);
+      if (listenerAttached) {
+        chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
+      }
+    };
+  }, [clearDecryptedWalletState, setMk]);
 
   useEffect(() => {
     if (
@@ -215,25 +276,6 @@ const ChainRouter = ({
     setHasFinishedSignup(hasFinishedSignup);
   };
 
-  const initAutoLock = async () => {
-    let autolock: Autolock = await LocalStorageUtils.getValueFromLocalStorage(
-      LocalStorageKeyEnum.AUTOLOCK,
-    );
-    if (
-      autolock &&
-      [AutoLockType.DEVICE_LOCK, AutoLockType.IDLE_LOCK].includes(autolock.type)
-    ) {
-      chrome.runtime.onMessage.addListener(onReceivedAutolockCmd);
-    }
-  };
-
-  const onReceivedAutolockCmd = (message: BackgroundMessage) => {
-    if (message.command === BackgroundCommand.LOCK_APP) {
-      setMk('', false);
-      chrome.runtime.onMessage.removeListener(onReceivedAutolockCmd);
-    }
-  };
-
   const renderChain = () => {
     const isKeylessKeychainEnabled = !!keylessKeychainEnabled;
     if (!mk || mk.length === 0) {
@@ -281,6 +323,7 @@ const connector = connect(mapStateToProps, {
   setIsLedgerSupported,
   setEvmStatus,
   setMk,
+  clearDecryptedWalletState,
   setHasFinishedSignup,
   resetMessage,
   openModal,

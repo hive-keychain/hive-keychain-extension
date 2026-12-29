@@ -110,31 +110,3 @@ export const EvmRiskStaticAlert = ({
     />
   );
 };
-
-interface EvmRiskWarningAlertProps {
-  warning: EvmTransactionWarning;
-  onReviewClick?: () => void;
-  dataTestId?: string;
-}
-
-export const EvmRiskWarningAlert = ({
-  warning,
-  onReviewClick,
-  dataTestId = 'evm-risk-warning-alert',
-}: EvmRiskWarningAlertProps) => {
-  if (warning.ignored) {
-    return null;
-  }
-
-  return (
-    <EvmRiskAlertPanel
-      level={warning.level}
-      message={I18nUtils.getMessage(
-        warning.message,
-        warning.messageParams ?? [],
-      )}
-      onReviewClick={onReviewClick}
-      dataTestId={dataTestId}
-    />
-  );
-};

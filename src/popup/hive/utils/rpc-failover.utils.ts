@@ -63,10 +63,8 @@ export const persistWorkingRpc = async (rpc: Rpc) => {
 };
 
 /**
- * Retry the full operation on the next default RPC when auto-switch is on and
- * the node is unreachable. `operation` must be the whole task (create + sign +
- * broadcast, or a single getData call), not a partial step, so work resumes
- * on the new node instead of failing after only switching RPC.
+ * Retry only safe reads or unsigned transaction preparation on another RPC.
+ * Never include signing or broadcast. A timeout can follow acceptance.
  */
 export const withRpcFailover = async <T>(
   operation: () => T,
